@@ -1,0 +1,5 @@
+.env
+.pycoach_config.json
+.pycoach_progress.json
+__pycache__/
+*.pyc

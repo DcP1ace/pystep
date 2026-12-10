@@ -1,0 +1,2195 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PyStep · 代码练习台</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --bg-subtle: #f7f8fa;
+      --bg-code: #fafbfc;
+      --bg-gutter: #f2f4f7;
+      --line: #e4e7ec;
+      --line-strong: #cdd4df;
+      --ink: #18181b;
+      --ink-2: #3f4654;
+      --ink-3: #6c7586;
+      --ink-primary-btn: #ffffff;
+      --focus: #2563eb;
+      --ok: #157347;
+      --ok-bg: #f0f9f4;
+      --warn: #9a5708;
+      --warn-bg: #fdf8ee;
+      --err: #be2234;
+      --err-bg: #fdf2f3;
+      --font-sans: "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+      --font-mono: "Cascadia Code", "JetBrains Mono", "Consolas", monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* 顶部 46px 极简工具栏：无彩色胶囊堆积，纯细线分割 */
+    .topbar {
+      height: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 0 18px;
+      background: var(--bg);
+      border-bottom: 1px solid var(--line);
+      flex-shrink: 0;
+    }
+
+    .topbar-left, .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .app-name {
+      font-size: 14.5px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+      white-space: nowrap;
+    }
+
+    .v-sep {
+      width: 1px;
+      height: 16px;
+      background: var(--line);
+      flex-shrink: 0;
+    }
+
+    select, input[type="text"], input[type="password"] {
+      font-family: var(--font-sans);
+      font-size: 13px;
+      color: var(--ink);
+      background: var(--bg);
+      border: 1px solid var(--line-strong);
+      border-radius: 5px;
+      padding: 5px 9px;
+      outline: none;
+    }
+
+    select:focus, input[type="text"]:focus, input[type="password"]:focus {
+      border-color: var(--ink);
+    }
+
+    button {
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 500;
+      border-radius: 5px;
+      padding: 5px 12px;
+      cursor: pointer;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink);
+      transition: background-color 0.12s ease, border-color 0.12s ease;
+    }
+
+    button:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+
+    .btn-solid {
+      background: var(--ink);
+      color: var(--ink-primary-btn);
+      border-color: var(--ink);
+    }
+
+    .btn-solid:hover:not(:disabled) {
+      background: #2f333c;
+    }
+
+    .btn-outline {
+      background: var(--bg);
+      color: var(--ink);
+      border-color: var(--line-strong);
+    }
+
+    .btn-outline:hover:not(:disabled) {
+      background: var(--bg-subtle);
+      border-color: #aeb7c4;
+    }
+
+    .btn-text {
+      color: var(--ink-2);
+      padding: 4px 8px;
+    }
+
+    .btn-text:hover:not(:disabled) {
+      background: var(--bg-subtle);
+      color: var(--ink);
+    }
+
+    /* 顶部极简进度条 */
+    .progress-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 4px 8px;
+      border-radius: 5px;
+      color: var(--ink-2);
+      font-size: 12.5px;
+    }
+
+    .progress-btn:hover {
+      background: var(--bg-subtle);
+      color: var(--ink);
+    }
+
+    .bar-track {
+      width: 68px;
+      height: 4px;
+      background: var(--line);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--ink);
+      transition: width 0.25s ease;
+    }
+
+    .env-meta {
+      font-size: 12px;
+      color: var(--ink-3);
+      white-space: nowrap;
+    }
+
+    /* 满幅双栏分割工作台 */
+    .split {
+      display: grid;
+      grid-template-columns: minmax(460px, 1.12fr) minmax(360px, 0.88fr);
+      flex: 1;
+      min-height: 0;
+    }
+
+    .col-left {
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--line);
+      min-height: 0;
+      background: var(--bg);
+    }
+
+    .col-right {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      background: var(--bg);
+    }
+
+    /* 练习说明区 */
+    .task-bar {
+      padding: 13px 18px 11px;
+      border-bottom: 1px solid var(--line);
+      background: var(--bg-subtle);
+    }
+
+    .task-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 4px;
+    }
+
+    .task-title {
+      margin: 0;
+      font-size: 14.5px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .task-concept {
+      font-size: 12px;
+      font-weight: 400;
+      color: var(--ink-3);
+      margin-left: 8px;
+    }
+
+    .task-goal {
+      margin: 0;
+      font-size: 13px;
+      color: var(--ink-2);
+    }
+
+    .task-tip {
+      margin: 4px 0 0;
+      font-size: 12px;
+      color: var(--ink-3);
+    }
+
+    details.cheatsheet {
+      margin-top: 8px;
+    }
+
+    details.cheatsheet summary {
+      cursor: pointer;
+      font-size: 12px;
+      color: var(--ink-2);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      user-select: none;
+    }
+
+    details.cheatsheet pre {
+      margin: 7px 0 2px;
+      padding: 9px 11px;
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--ink);
+      overflow-x: auto;
+    }
+
+    /* 本地文件同步条 */
+    .sync-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 18px;
+      border-bottom: 1px solid var(--line);
+      background: var(--bg);
+      font-size: 12px;
+      color: var(--ink-3);
+      flex-wrap: wrap;
+    }
+
+    .sync-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .sync-bar select {
+      padding: 3px 7px;
+      font-size: 12px;
+    }
+
+    .chk-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--ink-2);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    /* 亮色纸面代码编辑器（整体统一、无突兀深色拼块） */
+    .editor-wrap {
+      display: flex;
+      flex: 1;
+      min-height: 200px;
+      background: var(--bg-code);
+      overflow: hidden;
+    }
+
+    .gutter {
+      width: 48px;
+      padding: 14px 0;
+      background: var(--bg-gutter);
+      border-right: 1px solid var(--line);
+      color: #8b94a5;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      line-height: 1.65;
+      text-align: right;
+      user-select: none;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    .gutter-ln {
+      padding: 0 10px 0 4px;
+    }
+
+    .gutter-ln.err {
+      background: var(--err-bg);
+      color: var(--err);
+      font-weight: 700;
+    }
+
+    .gutter-ln.warn {
+      background: var(--warn-bg);
+      color: var(--warn);
+      font-weight: 700;
+    }
+
+    .editor {
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      padding: 14px 16px;
+      margin: 0;
+      border: none;
+      outline: none;
+      resize: none;
+      background: transparent;
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-size: 13.5px;
+      line-height: 1.65;
+      tab-size: 4;
+      white-space: pre;
+      overflow: auto;
+    }
+
+    /* 底部操作与模拟输入 */
+    .run-dock {
+      padding: 10px 18px;
+      border-top: 1px solid var(--line);
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      flex-shrink: 0;
+    }
+
+    .stdin-line {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .stdin-lbl {
+      font-size: 12px;
+      color: var(--ink-3);
+      padding-top: 5px;
+      white-space: nowrap;
+    }
+
+    .stdin-area {
+      flex: 1;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      padding: 5px 8px;
+      min-height: 44px;
+      max-height: 76px;
+      resize: vertical;
+      border: 1px solid var(--line-strong);
+      border-radius: 4px;
+      background: var(--bg-code);
+      color: var(--ink);
+    }
+
+    .stdin-area:focus {
+      outline: none;
+      border-color: var(--ink);
+      background: var(--bg);
+    }
+
+    .dock-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .btn-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* 底部轻量终端输出区 */
+    .output-pane {
+      height: 138px;
+      padding: 10px 18px;
+      border-top: 1px solid var(--line);
+      background: var(--bg-subtle);
+      overflow-y: auto;
+      flex-shrink: 0;
+    }
+
+    .output-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--ink-3);
+      margin-bottom: 6px;
+    }
+
+    .output-pre {
+      margin: 0;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: var(--ink);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .output-pre.err { color: var(--err); }
+    .output-pre.ok { color: var(--ink); }
+
+    /* 右侧标签页 */
+    .tabs {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      padding: 0 18px;
+      height: 40px;
+      border-bottom: 1px solid var(--line);
+      background: var(--bg);
+      flex-shrink: 0;
+    }
+
+    .tab-btn {
+      height: 40px;
+      padding: 0 2px;
+      border: none;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-3);
+    }
+
+    .tab-btn:hover { color: var(--ink); }
+
+    .tab-btn.active {
+      color: var(--ink);
+      font-weight: 700;
+      border-bottom-color: var(--ink);
+    }
+
+    .tab-num {
+      margin-left: 4px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--ink-3);
+    }
+
+    .panel {
+      display: none;
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 18px;
+      min-height: 0;
+    }
+
+    .panel.active { display: block; }
+
+    /* 终端测试面板（固定顶栏和底栏，中间日志区滚动） */
+    .panel-term.active {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      padding: 12px 18px 14px;
+      gap: 10px;
+    }
+
+    .term-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--ink-3);
+      flex-shrink: 0;
+    }
+
+    .term-toolbar-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .term-toolbar select {
+      padding: 3px 7px;
+      font-size: 12px;
+    }
+
+    .term-shortcuts {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+
+    .cmd-chip {
+      padding: 2px 8px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      border: 1px solid var(--line-strong);
+      border-radius: 4px;
+      background: var(--bg);
+      color: var(--ink-2);
+    }
+
+    .cmd-chip:hover {
+      border-color: var(--ink);
+      color: var(--ink);
+      background: var(--bg-subtle);
+    }
+
+    .term-log {
+      flex: 1;
+      min-height: 160px;
+      overflow-y: auto;
+      padding: 12px 14px;
+      background: var(--bg-code);
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      line-height: 1.55;
+    }
+
+    .term-entry {
+      padding-bottom: 10px;
+      margin-bottom: 10px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .term-entry:last-child {
+      border-bottom: none;
+      margin-bottom: 0;
+      padding-bottom: 0;
+    }
+
+    .term-cmd-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+
+    .term-cmd-text {
+      font-weight: 700;
+      color: var(--ink);
+      word-break: break-all;
+    }
+
+    .term-cmd-meta {
+      font-size: 11px;
+      color: var(--ink-3);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .term-cmd-meta.fail { color: var(--err); }
+
+    .term-out {
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--ink-2);
+    }
+
+    .term-err {
+      margin: 4px 0 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--err);
+    }
+
+    .term-input-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .term-prompt {
+      font-family: var(--font-mono);
+      font-weight: 700;
+      color: var(--ink-2);
+      user-select: none;
+    }
+
+    .term-input {
+      flex: 1;
+      font-family: var(--font-mono) !important;
+      font-size: 13px !important;
+      padding: 6px 9px !important;
+    }
+
+    .block {
+      margin-bottom: 20px;
+    }
+
+    .block-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 6px;
+      margin-bottom: 10px;
+      border-bottom: 1px solid var(--line);
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .block-sub {
+      font-weight: 400;
+      font-size: 12px;
+      color: var(--ink-3);
+    }
+
+    /* 干净的扁平列表诊断项（不用左竖彩条卡片堆叠） */
+    .notice-line {
+      padding: 9px 11px;
+      border-radius: 4px;
+      font-size: 13px;
+      margin-bottom: 10px;
+      border: 1px solid var(--line);
+      background: var(--bg-subtle);
+      color: var(--ink-2);
+    }
+
+    .notice-line.ok {
+      background: var(--ok-bg);
+      border-color: #c5e6d4;
+      color: var(--ok);
+    }
+
+    .notice-line.warn {
+      background: var(--warn-bg);
+      border-color: #eedbb8;
+      color: var(--warn);
+    }
+
+    .notice-line.err {
+      background: var(--err-bg);
+      border-color: #f2c8cd;
+      color: var(--err);
+    }
+
+    .diag-row {
+      padding: 10px 0;
+      border-bottom: 1px solid var(--line);
+      cursor: pointer;
+    }
+
+    .diag-row:last-child { border-bottom: none; }
+
+    .diag-row:hover { background: var(--bg-subtle); margin: 0 -8px; padding: 10px 8px; border-radius: 4px; }
+
+    .diag-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 3px;
+    }
+
+    .diag-title {
+      font-weight: 600;
+      font-size: 13px;
+      color: var(--ink);
+    }
+
+    .diag-line {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--err);
+      flex-shrink: 0;
+    }
+
+    .diag-row.warning .diag-line { color: var(--warn); }
+
+    .diag-desc {
+      margin: 0 0 3px;
+      font-size: 12.5px;
+      color: var(--ink-2);
+    }
+
+    .diag-hint {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--ink);
+    }
+
+    details.ref-code {
+      margin-top: 12px;
+      font-size: 12.5px;
+    }
+
+    details.ref-code summary {
+      cursor: pointer;
+      color: var(--ink-3);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    details.ref-code pre {
+      margin: 8px 0 0;
+      padding: 10px 12px;
+      background: var(--bg-code);
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      overflow-x: auto;
+    }
+
+    /* 步骤记录 */
+    .step-row {
+      padding: 10px 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .step-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 4px;
+      font-size: 12.5px;
+    }
+
+    .step-meta {
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .step-state {
+      font-size: 12px;
+      margin-right: 8px;
+    }
+
+    .step-state.pass { color: var(--ok); }
+    .step-state.fail { color: var(--err); }
+
+    .diff-box {
+      margin-top: 6px;
+      padding: 6px 8px;
+      background: var(--bg-subtle);
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      overflow-x: auto;
+    }
+
+    .diff-ln.add { color: var(--ok); }
+    .diff-ln.remove { color: var(--err); text-decoration: line-through; }
+    .diff-ln.init, .diff-ln.same { color: var(--ink-3); }
+
+    /* 巩固题 */
+    .q-block {
+      padding: 12px 0 14px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .q-block:last-child { border-bottom: none; }
+
+    .q-stem {
+      margin: 0 0 9px;
+      font-weight: 600;
+      font-size: 13px;
+      white-space: pre-wrap;
+    }
+
+    .q-opt {
+      display: block;
+      width: 100%;
+      text-align: left;
+      padding: 7px 10px;
+      margin-bottom: 6px;
+      border: 1px solid var(--line-strong);
+      border-radius: 4px;
+      background: var(--bg);
+      color: var(--ink);
+    }
+
+    .q-opt:hover:not(:disabled) {
+      background: var(--bg-subtle);
+      border-color: var(--ink);
+    }
+
+    .q-opt.correct {
+      background: var(--ok-bg);
+      border-color: var(--ok);
+      color: var(--ok);
+      font-weight: 600;
+    }
+
+    .q-opt.wrong {
+      background: var(--err-bg);
+      border-color: var(--err);
+      color: var(--err);
+    }
+
+    .q-explain {
+      margin-top: 6px;
+      font-size: 12.5px;
+      color: var(--ink-2);
+    }
+
+    .quiz-editor {
+      width: 100%;
+      min-height: 112px;
+      padding: 10px 12px;
+      margin: 8px 0;
+      border: 1px solid var(--line-strong);
+      border-radius: 4px;
+      background: var(--bg-code);
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      line-height: 1.55;
+      resize: vertical;
+    }
+
+    .muted-empty {
+      padding: 20px 0;
+      color: var(--ink-3);
+      font-size: 13px;
+    }
+
+    /* 弹窗 */
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(24, 24, 27, 0.36);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+      padding: 16px;
+    }
+
+    .backdrop.open { display: flex; }
+
+    .dialog {
+      width: 100%;
+      max-width: 460px;
+      background: var(--bg);
+      border: 1px solid var(--line-strong);
+      border-radius: 8px;
+      padding: 18px 20px;
+    }
+
+    .dialog-wide {
+      max-width: 740px;
+      max-height: 88vh;
+      overflow-y: auto;
+    }
+
+    .dialog-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 10px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .dialog-head h2 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+    }
+
+    .field { margin-bottom: 11px; }
+
+    .field label {
+      display: block;
+      font-size: 12.5px;
+      color: var(--ink-2);
+      margin-bottom: 4px;
+    }
+
+    .field input, .field select { width: 100%; }
+
+    .field-sub {
+      font-size: 12px;
+      color: var(--ink-3);
+      margin-top: 4px;
+    }
+
+    .dialog-foot {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 14px;
+    }
+
+    /* 30 天进度网格 */
+    .metrics-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      margin-bottom: 14px;
+      overflow: hidden;
+    }
+
+    .metric-cell {
+      padding: 10px 12px;
+      border-right: 1px solid var(--line);
+      background: var(--bg-subtle);
+    }
+
+    .metric-cell:last-child { border-right: none; }
+
+    .metric-val {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--ink);
+      line-height: 1.2;
+    }
+
+    .metric-lbl {
+      font-size: 12px;
+      color: var(--ink-3);
+      margin-top: 2px;
+    }
+
+    .master-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+      font-size: 12.5px;
+      color: var(--ink-2);
+    }
+
+    .master-track {
+      flex: 1;
+      height: 6px;
+      background: var(--line);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+
+    .week-sec { margin-bottom: 13px; }
+
+    .week-lbl {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-3);
+      margin-bottom: 6px;
+    }
+
+    .day-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+      gap: 6px;
+    }
+
+    .day-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      padding: 6px 8px;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      background: var(--bg);
+      color: var(--ink-2);
+      text-align: left;
+    }
+
+    .day-btn:hover {
+      border-color: var(--ink);
+    }
+
+    .day-btn.done {
+      background: var(--ok-bg);
+      border-color: #9dd4b5;
+      color: var(--ok);
+    }
+
+    .day-btn-top {
+      display: flex;
+      width: 100%;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .day-btn-txt {
+      font-size: 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      width: 100%;
+    }
+
+    @media (max-width: 960px) {
+      .split { grid-template-columns: 1fr; overflow-y: auto; }
+      .app { height: auto; min-height: 100vh; overflow: auto; }
+      .col-left { border-right: none; border-bottom: 1px solid var(--line); }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="app-name">PyStep</span>
+        <span class="v-sep"></span>
+        <select id="lessonSelect" aria-label="选择练习关卡"></select>
+      </div>
+
+      <div class="topbar-right">
+        <button class="progress-btn" id="openProgressModalBtn" type="button" title="查看 30 天打卡记录">
+          <span id="topProgressText">进度 0/30</span>
+          <span class="bar-track"><span class="bar-fill" id="topProgressFill"></span></span>
+          <span id="topStreakText">连续 0 天</span>
+        </button>
+        <span class="v-sep"></span>
+        <span class="env-meta" id="dockerBadge">检测运行环境...</span>
+        <span class="v-sep"></span>
+        <button class="btn-outline" id="openApiModalBtn" type="button">
+          <span id="apiBtnText">模型设置</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="split">
+      <!-- 左侧：题目 + 同步 + 编辑器 + 模拟输入 + 输出 -->
+      <section class="col-left">
+        <div class="task-bar">
+          <div class="task-head">
+            <h1 class="task-title" id="lessonTitle">加载中...</h1>
+            <button class="btn-text" id="resetStarterBtn" type="button">重置代码</button>
+          </div>
+          <p class="task-goal" id="lessonGoal"></p>
+          <p class="task-tip" id="lessonTip"></p>
+          <details class="cheatsheet" id="cheatsheetBox">
+            <summary>语法参考示例</summary>
+            <pre id="lessonCheatsheet"></pre>
+          </details>
+        </div>
+
+        <div class="sync-bar">
+          <div class="sync-left">
+            <span>本地文件：</span>
+            <select id="localFileSelect">
+              <option value="">网页内编辑</option>
+            </select>
+            <button class="btn-text" id="loadFileBtn" type="button">读取</button>
+            <button class="btn-text" id="saveFileBtn" type="button">保存回去</button>
+            <label class="chk-inline">
+              <input type="checkbox" id="watchFileToggle" />
+              自动监听保存
+            </label>
+          </div>
+          <span id="syncStatus"></span>
+        </div>
+
+        <div class="editor-wrap">
+          <div class="gutter" id="editorGutter" aria-hidden="true"></div>
+          <textarea
+            id="codeEditor"
+            class="editor"
+            spellcheck="false"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            placeholder="在此编写 Python 代码"
+          ></textarea>
+        </div>
+
+        <div class="run-dock">
+          <div class="stdin-line">
+            <label class="stdin-lbl" for="stdinBox">模拟输入</label>
+            <textarea id="stdinBox" class="stdin-area" placeholder="每行对应一个 input() 测试输入"></textarea>
+          </div>
+          <div class="dock-actions">
+            <div class="btn-row">
+              <button class="btn-solid" id="runBtn" type="button">运行</button>
+              <button class="btn-outline" id="diagnoseBtn" type="button">逐步检查</button>
+              <button class="btn-outline" id="quizBtn" type="button">巩固题</button>
+            </div>
+            <label class="chk-inline" style="font-size:12px;color:var(--ink-3);">
+              <input type="checkbox" id="useDockerToggle" checked />
+              Docker 隔离运行
+            </label>
+          </div>
+        </div>
+
+        <div class="output-pane">
+          <div class="output-meta">
+            <span id="terminalRuntime">输出（Ctrl + Enter 运行）</span>
+            <span id="terminalTiming"></span>
+          </div>
+          <pre class="output-pre" id="terminalOut">尚未运行。</pre>
+        </div>
+      </section>
+
+      <!-- 右侧：检查 / 步骤 / 巩固题 -->
+      <section class="col-right">
+        <nav class="tabs" role="tablist">
+          <button class="tab-btn active" data-tab="coach" type="button" aria-selected="true">
+            代码检查 <span class="tab-num" id="issueCount">0</span>
+          </button>
+          <button class="tab-btn" data-tab="steps" type="button" aria-selected="false">
+            修改步骤 <span class="tab-num" id="stepCount">0</span>
+          </button>
+          <button class="tab-btn" data-tab="quiz" type="button" aria-selected="false">
+            巩固练习
+          </button>
+          <button class="tab-btn" data-tab="terminal" type="button" aria-selected="false">
+            终端测试
+          </button>
+        </nav>
+
+        <div class="panel active" id="tab-coach">
+          <div class="block">
+            <div class="block-head">
+              <span>实时语法检查</span>
+              <span class="block-sub" id="liveCheckStatus"></span>
+            </div>
+            <div id="liveCheckList"></div>
+          </div>
+
+          <div class="block">
+            <div class="block-head">
+              <span>逐步点评</span>
+              <span class="block-sub" id="coachSource"></span>
+            </div>
+            <div id="coachBody">
+              <div class="muted-empty">运行代码后可查看定位；点击「逐步检查」按修改历史分析问题。</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel" id="tab-steps">
+          <div class="block-head">
+            <span>每次运行的改动记录</span>
+            <button class="btn-text" id="clearStepsBtn" type="button">清空</button>
+          </div>
+          <div id="stepsList">
+            <div class="muted-empty">暂无记录。点击「运行」后自动保存每一步代码差异。</div>
+          </div>
+        </div>
+
+        <div class="panel" id="tab-quiz">
+          <div class="block-head">
+            <span>本关巩固练习</span>
+            <span class="block-sub" id="quizSource"></span>
+          </div>
+          <div id="quizBody">
+            <div class="muted-empty">完成代码后点击左侧「巩固题」，生成 2 道单选题与 1 道编程改错题。</div>
+          </div>
+        </div>
+
+        <div class="panel panel-term" id="tab-terminal">
+          <div class="term-toolbar">
+            <select id="termModeSelect" aria-label="终端环境">
+              <option value="docker">Docker 隔离终端（/work/main.py）</option>
+              <option value="local">本机练习目录（ai-dev-30days）</option>
+            </select>
+            <button class="btn-text" id="clearTermBtn" type="button">清空</button>
+          </div>
+          <div id="termModeHint" style="font-size:12px;color:var(--ink-3);margin-top:-4px;">左侧代码自动挂载为 main.py（只读、断网、6s 超时）</div>
+
+          <div class="term-shortcuts" id="termShortcuts"></div>
+
+          <div class="term-log" id="termLog">
+            <div style="color:var(--ink-3);">终端已就绪。可直接运行 python3 main.py，或输入 Linux / 沙盒测试命令。</div>
+          </div>
+
+          <div class="term-input-row">
+            <span class="term-prompt">$</span>
+            <input
+              type="text"
+              id="termCmdInput"
+              class="term-input"
+              placeholder="输入终端命令回车执行（支持 ↑ / ↓ 翻看历史）"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button class="btn-solid" id="termRunBtn" type="button">执行</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 30 天打卡进度弹窗 -->
+  <div class="backdrop" id="progressModal" role="dialog" aria-modal="true" aria-labelledby="progressModalTitle">
+    <div class="dialog dialog-wide">
+      <div class="dialog-head">
+        <h2 id="progressModalTitle">30 天学习打卡</h2>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button class="btn-solid" id="checkinTodayBtn" type="button">今日打卡</button>
+          <button class="btn-text" id="closeProgressModalBtn" type="button">关闭</button>
+        </div>
+      </div>
+
+      <div class="metrics-row">
+        <div class="metric-cell">
+          <div class="metric-val" id="statDays">0 / 30</div>
+          <div class="metric-lbl">已完成天数</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-val" id="statStreak">0 天</div>
+          <div class="metric-lbl">连续打卡</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-val" id="statLessons">0 / 12</div>
+          <div class="metric-lbl">阶梯关卡通过</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-val" id="statRuns">0 次</div>
+          <div class="metric-lbl">累计运行</div>
+        </div>
+      </div>
+
+      <div class="master-bar">
+        <span id="masterPercentText">总进度 0%</span>
+        <div class="master-track"><div class="bar-fill" id="masterProgressFill"></div></div>
+      </div>
+
+      <div style="font-size:12px;color:var(--ink-3);margin-bottom:12px;">
+        通过对应关卡会自动点亮日期；点击任意格子也可手动标记，记录保存在本机。
+      </div>
+
+      <div id="roadmapMatrix"></div>
+    </div>
+  </div>
+
+  <!-- 模型接口设置弹窗 -->
+  <div class="backdrop" id="apiModal" role="dialog" aria-modal="true" aria-labelledby="apiModalTitle">
+    <div class="dialog">
+      <div class="dialog-head">
+        <h2 id="apiModalTitle">模型接口设置</h2>
+        <button class="btn-text" id="closeApiModalBtn" type="button">关闭</button>
+      </div>
+
+      <div class="field">
+        <label for="providerSelect">接口类型</label>
+        <select id="providerSelect">
+          <option value="gemini">Google Gemini</option>
+          <option value="deepseek">DeepSeek</option>
+          <option value="openai">OpenAI</option>
+          <option value="custom">自定义 OpenAI 兼容接口</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="baseUrlInput">接口地址（Base URL）</label>
+        <input type="text" id="baseUrlInput" placeholder="https://example.com/v1" />
+      </div>
+
+      <div class="field">
+        <label for="modelInput">模型名称</label>
+        <input type="text" id="modelInput" placeholder="model-name" />
+      </div>
+
+      <div class="field">
+        <label for="apiKeyInput">API Key</label>
+        <input type="password" id="apiKeyInput" placeholder="留空则保留当前已保存密钥" />
+        <div class="field-sub" id="apiKeyStatusNote">仅保存在本机配置文件，不会上传。</div>
+      </div>
+
+      <div id="apiTestFeedback"></div>
+
+      <div class="dialog-foot">
+        <button class="btn-outline" id="saveApiBtn" type="button">保存</button>
+        <button class="btn-solid" id="testApiBtn" type="button">保存并测试</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      lessons: [],
+      currentLesson: null,
+      aiConfig: null,
+      progress: null,
+      presets: {},
+      stepsByLesson: {},
+      lastStatic: null,
+      lastRun: null,
+      lastQuiz: null,
+      watchedMtime: 0,
+      watchTimer: null,
+      checkTimer: null,
+      termHistory: [],
+      termHistIdx: -1,
+      dockerAvailable: false,
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function esc(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    async function api(path, payload = null) {
+      const opts = payload
+        ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }
+        : { method: "GET" };
+      const resp = await fetch(path, opts);
+      const data = await resp.json();
+      if (!resp.ok && data.error) throw new Error(data.error);
+      return data;
+    }
+
+    function getSteps() {
+      if (!state.currentLesson) return [];
+      const k = state.currentLesson.id;
+      if (!state.stepsByLesson[k]) state.stepsByLesson[k] = [];
+      return state.stepsByLesson[k];
+    }
+
+    function switchTab(name) {
+      document.querySelectorAll(".tab-btn").forEach((b) => {
+        const active = b.dataset.tab === name;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      document.querySelectorAll(".panel").forEach((p) => {
+        p.classList.toggle("active", p.id === `tab-${name}`);
+      });
+    }
+
+    function renderLessonOptions() {
+      const sel = $("lessonSelect");
+      const currentVal = state.currentLesson?.id || sel.value;
+      const lmap = state.progress?.lessons || {};
+      sel.innerHTML = state.lessons
+        .map((l) => {
+          const info = lmap[l.id] || {};
+          const mark = info.quiz_passed ? "[已巩固] " : info.run_passed ? "[已通过] " : "";
+          return `<option value="${l.id}">${mark}${esc(l.day)} · ${esc(l.title)}</option>`;
+        })
+        .join("");
+      if (currentVal) sel.value = currentVal;
+    }
+
+    function renderProgress(prog) {
+      if (!prog) return;
+      state.progress = prog;
+      $("topProgressText").textContent = `进度 ${prog.completed_count}/${prog.total_days}`;
+      $("topProgressFill").style.width = `${prog.percent}%`;
+      $("topStreakText").textContent = `连续 ${prog.streak_days} 天`;
+
+      $("statDays").textContent = `${prog.completed_count} / ${prog.total_days}`;
+      $("statStreak").textContent = `${prog.streak_days} 天`;
+      $("statLessons").textContent = `${prog.lessons_passed} / ${prog.total_core_lessons || 12}`;
+      $("statRuns").textContent = `${prog.total_runs} 次`;
+      $("masterPercentText").textContent = `总进度 ${prog.percent}%`;
+      $("masterProgressFill").style.width = `${prog.percent}%`;
+
+      const btn = $("checkinTodayBtn");
+      if (prog.checked_in_today) {
+        btn.textContent = "今日已打卡";
+        btn.className = "btn-outline";
+      } else {
+        btn.textContent = "今日打卡";
+        btn.className = "btn-solid";
+      }
+
+      const weekTitles = {
+        1: "第 1 周（Day 1–7）基础语法",
+        2: "第 2 周（Day 8–14）接口调用与结构化数据",
+        3: "第 3 周（Day 15–21）工具函数与网页界面",
+        4: "第 4 周（Day 22–30）容器沙盒与项目整理",
+      };
+      const doneSet = new Set(prog.completed_days || []);
+      let html = "";
+      for (let w = 1; w <= 4; w++) {
+        const items = (prog.roadmap || []).filter((d) => d.week === w);
+        html += `<div class="week-sec"><div class="week-lbl">${weekTitles[w]}</div><div class="day-grid">`;
+        for (const item of items) {
+          const isDone = doneSet.has(item.day);
+          html += `
+            <button class="day-btn ${isDone ? "done" : ""}" data-day="${item.day}" type="button" title="Day ${item.day}：${esc(item.detail)}">
+              <span class="day-btn-top"><span>D${item.day}</span><span>${isDone ? "✓" : ""}</span></span>
+              <span class="day-btn-txt">${esc(item.short)}</span>
+            </button>
+          `;
+        }
+        html += `</div></div>`;
+      }
+      $("roadmapMatrix").innerHTML = html;
+      $("roadmapMatrix").querySelectorAll(".day-btn").forEach((cell) => {
+        cell.addEventListener("click", async () => {
+          try {
+            const res = await api("/api/progress/toggle_day", { day: Number(cell.dataset.day) });
+            renderProgress(res.progress);
+          } catch (e) { console.error(e); }
+        });
+      });
+
+      renderLessonOptions();
+    }
+
+    function renderGutter() {
+      const lines = Math.max($("codeEditor").value.split("\n").length, 1);
+      const sevMap = {};
+      for (const item of state.lastStatic?.issues || []) {
+        if (!sevMap[item.line] || item.severity === "error") sevMap[item.line] = item.severity;
+      }
+      let html = "";
+      for (let i = 1; i <= lines; i++) {
+        const cls = sevMap[i] === "error" ? "err" : sevMap[i] === "warning" ? "warn" : "";
+        html += `<div class="gutter-ln ${cls}">${i}</div>`;
+      }
+      $("editorGutter").innerHTML = html;
+      $("editorGutter").scrollTop = $("codeEditor").scrollTop;
+    }
+
+    function jumpToLine(lineNo) {
+      const ed = $("codeEditor");
+      const lines = ed.value.split("\n");
+      const target = Math.max(1, Math.min(lineNo, lines.length));
+      let offset = 0;
+      for (let i = 0; i < target - 1; i++) offset += lines[i].length + 1;
+      ed.focus();
+      ed.setSelectionRange(offset, offset + (lines[target - 1]?.length || 0));
+    }
+
+    function renderLiveCheck(staticRes) {
+      state.lastStatic = staticRes;
+      renderGutter();
+      const issues = staticRes?.issues || [];
+      $("issueCount").textContent = String(issues.length);
+
+      if (!issues.length) {
+        $("liveCheckStatus").textContent = "无异常";
+        $("liveCheckList").innerHTML = `<div class="notice-line ok">语法与标点检查无异常。</div>`;
+        return;
+      }
+
+      const errs = issues.filter((i) => i.severity === "error").length;
+      $("liveCheckStatus").textContent = errs > 0 ? `${errs} 处错误` : `${issues.length} 处提示`;
+      $("liveCheckList").innerHTML = issues
+        .map(
+          (i) => `
+          <div class="diag-row ${i.severity === "warning" ? "warning" : ""}" data-line="${i.line}">
+            <div class="diag-top">
+              <span class="diag-title">${esc(i.title)}</span>
+              <span class="diag-line">L${i.line}</span>
+            </div>
+            <p class="diag-desc">${esc(i.detail)}</p>
+            <p class="diag-hint">处理建议：${esc(i.hint)}</p>
+          </div>
+        `
+        )
+        .join("");
+
+      $("liveCheckList").querySelectorAll(".diag-row").forEach((el) => {
+        el.addEventListener("click", () => jumpToLine(Number(el.dataset.line || 1)));
+      });
+    }
+
+    async function runStaticCheckNow() {
+      try {
+        renderLiveCheck(await api("/api/check", { code: $("codeEditor").value }));
+      } catch (e) { console.error(e); }
+    }
+
+    function scheduleStaticCheck() {
+      renderGutter();
+      clearTimeout(state.checkTimer);
+      state.checkTimer = setTimeout(runStaticCheckNow, 360);
+    }
+
+    function renderSteps() {
+      const steps = getSteps();
+      $("stepCount").textContent = String(steps.length);
+      if (!steps.length) {
+        $("stepsList").innerHTML = `<div class="muted-empty">暂无记录。点击「运行」后自动保存每一步代码差异。</div>`;
+        return;
+      }
+
+      $("stepsList").innerHTML = [...steps]
+        .reverse()
+        .map((st) => {
+          const diffHtml = (st.diff || [])
+            .map((d) => {
+              const p = d.type === "add" ? "+ " : d.type === "remove" ? "- " : "  ";
+              return `<div class="diff-ln ${d.type}">${esc(p + d.text)}</div>`;
+            })
+            .join("");
+          return `
+            <div class="step-row">
+              <div class="step-head">
+                <span class="step-meta">步骤 ${st.step_no} · ${esc(st.time)}</span>
+                <div>
+                  <span class="step-state ${st.passed ? "pass" : "fail"}">${st.passed ? "通过" : "未通过"}</span>
+                  <button class="btn-text restore-btn" data-step="${st.step_no}" type="button">恢复</button>
+                </div>
+              </div>
+              <div style="font-size:12.5px;color:var(--ink-2);">${esc(st.error_summary)}</div>
+              <div class="diff-box">${diffHtml}</div>
+            </div>
+          `;
+        })
+        .join("");
+
+      $("stepsList").querySelectorAll(".restore-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const found = getSteps().find((s) => s.step_no === Number(btn.dataset.step));
+          if (found) {
+            $("codeEditor").value = found.code;
+            runStaticCheckNow();
+          }
+        });
+      });
+    }
+
+    function renderDiagnosis(diag) {
+      $("coachSource").textContent =
+        diag.source === "local" ? "本地规则检查" : diag.source.replace(/^ai:[^/]+\//, "");
+
+      const warn = diag.ai_warning ? `<div class="notice-line warn">${esc(diag.ai_warning)}</div>` : "";
+      const issuesHtml = (diag.issues || [])
+        .map(
+          (item) => `
+          <div class="diag-row" data-line="${item.line || 1}">
+            <div class="diag-top">
+              <span class="diag-title">${esc(item.title)}</span>
+              <span class="diag-line">L${item.line || 1}</span>
+            </div>
+            <p class="diag-desc">${esc(item.why)}</p>
+            <p class="diag-hint">修改方向：${esc(item.hint)}</p>
+          </div>
+        `
+        )
+        .join("");
+
+      const ref = diag.reference_code
+        ? `<details class="ref-code"><summary>查看参考实现</summary><pre>${esc(diag.reference_code)}</pre></details>`
+        : "";
+
+      $("coachBody").innerHTML = `
+        ${warn}
+        <div class="notice-line ${diag.ready_for_quiz ? "ok" : ""}">
+          <div>${esc(diag.praise || "")}</div>
+          <div style="margin-top:4px;font-size:12.5px;color:var(--ink-2);">${esc(diag.step_review || "")}</div>
+        </div>
+        ${issuesHtml}
+        <div style="margin-top:10px;font-size:13px;color:var(--ink);">
+          <strong>下一步：</strong>${esc(diag.next_action || "")}
+        </div>
+        ${diag.ready_for_quiz ? `<div style="margin-top:10px;"><button class="btn-solid" id="inlineQuizBtn" type="button">去做巩固题</button></div>` : ""}
+        ${ref}
+      `;
+
+      $("coachBody").querySelectorAll(".diag-row").forEach((el) => {
+        el.addEventListener("click", () => jumpToLine(Number(el.dataset.line || 1)));
+      });
+      const inlineBtn = $("inlineQuizBtn");
+      if (inlineBtn) inlineBtn.addEventListener("click", handleGenerateQuiz);
+    }
+
+    function renderQuiz(quiz) {
+      state.lastQuiz = quiz;
+      $("quizSource").textContent =
+        quiz.source === "local" ? "本关内置题库" : quiz.source.replace(/^ai:[^/]+\//, "");
+
+      const warn = quiz.ai_warning ? `<div class="notice-line warn">${esc(quiz.ai_warning)}</div>` : "";
+      const letters = ["A", "B", "C", "D"];
+
+      const mcqHtml = (quiz.mcq || [])
+        .map(
+          (q, qIdx) => `
+          <div class="q-block" data-qidx="${qIdx}">
+            <p class="q-stem">${qIdx + 1}. ${esc(q.question)}</p>
+            ${(q.options || [])
+              .map(
+                (opt, oIdx) => `
+                <button class="q-opt" data-qidx="${qIdx}" data-oidx="${oIdx}" type="button">
+                  ${letters[oIdx] || oIdx + 1}. ${esc(opt)}
+                </button>
+              `
+              )
+              .join("")}
+            <div class="q-explain" id="mcqExplain-${qIdx}" style="display:none;"></div>
+          </div>
+        `
+        )
+        .join("");
+
+      const cc = quiz.coding_challenge;
+      const ccHtml = cc
+        ? `
+          <div class="q-block">
+            <p class="q-stem">${(quiz.mcq || []).length + 1}. 编程练习：${esc(cc.title)}</p>
+            <p style="margin:0 0 6px;font-size:12.5px;color:var(--ink-2);">${esc(cc.prompt)}</p>
+            <textarea class="quiz-editor" id="quizCodeInput" spellcheck="false">${esc(cc.starter_code || "")}</textarea>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <button class="btn-solid" id="gradeQuizCodeBtn" type="button">运行判题</button>
+              <button class="btn-text" id="showQuizHintBtn" type="button">显示提示</button>
+            </div>
+            <div id="quizHintBox" class="notice-line" style="display:none;margin-top:8px;">${esc(cc.hint || "")}</div>
+            <div id="quizCodeResult" style="margin-top:8px;"></div>
+          </div>
+        `
+        : "";
+
+      $("quizBody").innerHTML = `
+        ${warn}
+        <div class="notice-line">${esc(quiz.summary || "")}</div>
+        ${mcqHtml}
+        ${ccHtml}
+      `;
+
+      $("quizBody").querySelectorAll(".q-opt").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const qIdx = Number(btn.dataset.qidx);
+          const oIdx = Number(btn.dataset.oidx);
+          const q = quiz.mcq[qIdx];
+          const block = btn.closest(".q-block");
+          block.querySelectorAll(".q-opt").forEach((b, idx) => {
+            b.disabled = true;
+            if (idx === q.answer_index) b.classList.add("correct");
+            else if (idx === oIdx && oIdx !== q.answer_index) b.classList.add("wrong");
+          });
+          const exp = $(`mcqExplain-${qIdx}`);
+          exp.style.display = "block";
+          exp.textContent = `${oIdx === q.answer_index ? "正确。" : "不正确。"}${q.explanation || ""}`;
+        });
+      });
+
+      if (cc) {
+        $("showQuizHintBtn").addEventListener("click", () => {
+          const box = $("quizHintBox");
+          box.style.display = box.style.display === "none" ? "block" : "none";
+        });
+        $("gradeQuizCodeBtn").addEventListener("click", async () => {
+          const btn = $("gradeQuizCodeBtn");
+          btn.disabled = true;
+          btn.textContent = "运行中...";
+          try {
+            const res = await api("/api/quiz/grade_code", {
+              code: $("quizCodeInput").value,
+              test_stdin: cc.test_stdin || "",
+              expected_substrings: cc.expected_substrings || [],
+              forbidden_substrings: cc.forbidden_substrings || [],
+              prefer_docker: $("useDockerToggle").checked,
+              lesson_id: state.currentLesson.id,
+            });
+            if (res.progress) renderProgress(res.progress);
+            const out = res.run?.stdout ? `\n输出：${res.run.stdout.trim()}` : "";
+            $("quizCodeResult").innerHTML = `
+              <div class="notice-line ${res.passed ? "ok" : "err"}">
+                ${esc(res.feedback)}
+                ${out ? `<pre style="margin:6px 0 0;font-family:var(--font-mono);font-size:12px;white-space:pre-wrap;">${esc(out)}</pre>` : ""}
+              </div>
+            `;
+          } catch (e) {
+            $("quizCodeResult").innerHTML = `<div class="notice-line err">判题异常：${esc(e.message)}</div>`;
+          } finally {
+            btn.disabled = false;
+            btn.textContent = "运行判题";
+          }
+        });
+      }
+    }
+
+    async function handleRunAndCheck() {
+      const btn = $("runBtn");
+      btn.disabled = true;
+      btn.textContent = "运行中...";
+      try {
+        const steps = getSteps();
+        const prevCode = steps.length ? steps[steps.length - 1].code : "";
+        const code = $("codeEditor").value;
+        const res = await api("/api/run", {
+          code,
+          prev_code: prevCode,
+          stdin: $("stdinBox").value,
+          lesson_id: state.currentLesson.id,
+          prefer_docker: $("useDockerToggle").checked,
+        });
+
+        renderLiveCheck(res.static);
+        state.lastRun = res.run;
+        if (res.progress) renderProgress(res.progress);
+
+        const run = res.run;
+        $("terminalRuntime").textContent = run.runtime_label;
+        $("terminalTiming").textContent = `${run.elapsed_ms} ms`;
+
+        const outEl = $("terminalOut");
+        if (run.ok) {
+          outEl.className = "output-pre ok";
+          let text = run.stdout || "（程序已结束，无输出）";
+          if (res.criteria.has_criteria && !res.criteria.passed) {
+            const notes = [];
+            if (res.criteria.missing?.length) notes.push(`缺少：${res.criteria.missing.join("、")}`);
+            if (res.criteria.forbidden_found?.length) notes.push(`不应包含：${res.criteria.forbidden_found.join("、")}`);
+            text += `\n\n未通过 — ${notes.join("；")}`;
+          } else if (res.passed) {
+            text += "\n\n通过。";
+          }
+          outEl.textContent = text;
+        } else {
+          outEl.className = "output-pre err";
+          const f = run.friendly_error
+            ? `定位（第 ${run.friendly_error.line} 行）：${run.friendly_error.title}\n原因：${run.friendly_error.detail}\n建议：${run.friendly_error.hint}\n\n`
+            : "";
+          outEl.textContent = `${f}${run.stderr || "运行失败"}`;
+        }
+
+        const hhmmss = new Date().toTimeString().slice(0, 8);
+        steps.push({
+          step_no: steps.length + 1,
+          time: hhmmss,
+          code,
+          diff: res.diff,
+          run_ok: run.ok,
+          passed: res.passed,
+          error_summary: res.error_summary,
+        });
+        renderSteps();
+
+        if (!res.passed && run.friendly_error && state.lastStatic.ok) {
+          $("coachBody").innerHTML = `
+            <div class="notice-line err">
+              <strong>第 ${run.friendly_error.line} 行：${esc(run.friendly_error.title)}</strong>
+              <div style="margin-top:4px;">${esc(run.friendly_error.detail)}</div>
+              <div style="margin-top:4px;">建议：${esc(run.friendly_error.hint)}</div>
+            </div>
+          `;
+        } else if (!res.passed && run.ok && res.criteria.has_criteria) {
+          $("coachBody").innerHTML = `
+            <div class="notice-line warn">
+              <div>${esc(res.error_summary)}</div>
+              ${state.currentLesson.criteria_hint ? `<div style="margin-top:4px;">${esc(state.currentLesson.criteria_hint)}</div>` : ""}
+            </div>
+          `;
+        } else if (res.passed) {
+          $("coachBody").innerHTML = `
+            <div class="notice-line ok">第 ${steps.length} 步已通过验证。</div>
+            <button class="btn-solid" id="passQuizBtn" type="button">去做巩固题</button>
+          `;
+          $("passQuizBtn").addEventListener("click", handleGenerateQuiz);
+        }
+      } catch (e) {
+        $("terminalOut").className = "output-pre err";
+        $("terminalOut").textContent = `请求失败：${e.message}`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "运行";
+      }
+    }
+
+    async function handleDiagnose() {
+      const btn = $("diagnoseBtn");
+      btn.disabled = true;
+      btn.textContent = "检查中...";
+      switchTab("coach");
+      $("coachBody").innerHTML = `<div class="notice-line">正在结合改动步骤分析代码...</div>`;
+      try {
+        const res = await api("/api/diagnose", {
+          code: $("codeEditor").value,
+          lesson_id: state.currentLesson.id,
+          steps: getSteps(),
+          static: state.lastStatic,
+          run: state.lastRun,
+        });
+        renderDiagnosis(res.diagnosis);
+      } catch (e) {
+        $("coachBody").innerHTML = `<div class="notice-line err">检查失败：${esc(e.message)}</div>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "逐步检查";
+      }
+    }
+
+    async function handleGenerateQuiz() {
+      const btn = $("quizBtn");
+      btn.disabled = true;
+      btn.textContent = "生成中...";
+      switchTab("quiz");
+      $("quizBody").innerHTML = `<div class="notice-line">正在整理本关巩固题...</div>`;
+      try {
+        const res = await api("/api/quiz", {
+          code: $("codeEditor").value,
+          lesson_id: state.currentLesson.id,
+          steps: getSteps(),
+          static: state.lastStatic,
+          run: state.lastRun,
+        });
+        renderQuiz(res.quiz);
+      } catch (e) {
+        $("quizBody").innerHTML = `<div class="notice-line err">生成失败：${esc(e.message)}</div>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "巩固题";
+      }
+    }
+
+    function selectLesson(lessonId) {
+      const lesson = state.lessons.find((l) => l.id === lessonId) || state.lessons[0];
+      state.currentLesson = lesson;
+      $("lessonSelect").value = lesson.id;
+      const conceptHtml = lesson.new_concept ? `<span class="task-concept">${esc(lesson.new_concept)}</span>` : "";
+      $("lessonTitle").innerHTML = `${esc(lesson.day)} · ${esc(lesson.title)}${conceptHtml}`;
+      $("lessonGoal").textContent = lesson.goal;
+      $("lessonTip").textContent = lesson.tips;
+      $("lessonCheatsheet").textContent = lesson.cheatsheet || "";
+      $("cheatsheetBox").open = false;
+      $("codeEditor").value = lesson.starter_code;
+      $("stdinBox").value = lesson.default_stdin || "";
+      state.lastRun = null;
+      renderSteps();
+      runStaticCheckNow();
+      $("terminalOut").className = "output-pre";
+      $("terminalOut").textContent = "已载入练习代码。";
+    }
+
+    function updateApiUi(cfg) {
+      state.aiConfig = cfg;
+      state.presets = cfg.presets || state.presets;
+      $("apiBtnText").textContent = cfg.has_key ? "模型已配置" : "模型设置";
+      $("apiKeyStatusNote").textContent = cfg.has_key
+        ? `当前密钥：${cfg.key_preview}（仅保存于本机）`
+        : "未配置密钥时默认使用本地规则检查与内置题库。";
+      $("providerSelect").value = cfg.provider || "gemini";
+      $("baseUrlInput").value = cfg.base_url || "";
+      $("modelInput").value = cfg.model || "";
+    }
+
+    async function loadSelectedLocalFile(silent = false) {
+      const rel = $("localFileSelect").value;
+      if (!rel) return;
+      try {
+        const res = await api(`/api/local_file?path=${encodeURIComponent(rel)}`);
+        if (!silent || res.mtime !== state.watchedMtime) {
+          state.watchedMtime = res.mtime;
+          $("codeEditor").value = res.code;
+          $("syncStatus").textContent = `已读取 ${rel}`;
+          await runStaticCheckNow();
+        }
+      } catch (e) {
+        if (!silent) $("syncStatus").textContent = `读取失败：${e.message}`;
+      }
+    }
+
+    async function bootstrap() {
+      const data = await api("/api/bootstrap");
+      state.lessons = data.lessons;
+
+      state.dockerAvailable = Boolean(data.docker.available);
+      if (data.docker.available) {
+        $("dockerBadge").textContent = "Docker 隔离";
+      } else {
+        $("dockerBadge").textContent = "本地限时";
+        $("useDockerToggle").checked = false;
+        $("termModeSelect").value = "local";
+      }
+      renderTermShortcuts();
+
+      renderProgress(data.progress);
+      renderLessonOptions();
+
+      $("localFileSelect").innerHTML =
+        `<option value="">网页内编辑</option>` +
+        (data.practice_files || [])
+          .map((f) => `<option value="${esc(f.rel)}">${esc(f.rel)}</option>`)
+          .join("");
+
+      updateApiUi(data.ai_config);
+      selectLesson(data.lessons[0].id);
+    }
+
+    $("lessonSelect").addEventListener("change", (e) => selectLesson(e.target.value));
+    $("resetStarterBtn").addEventListener("click", () => {
+      if (state.currentLesson) {
+        $("codeEditor").value = state.currentLesson.starter_code;
+        runStaticCheckNow();
+      }
+    });
+
+    $("codeEditor").addEventListener("input", scheduleStaticCheck);
+    $("codeEditor").addEventListener("scroll", () => {
+      $("editorGutter").scrollTop = $("codeEditor").scrollTop;
+    });
+    $("codeEditor").addEventListener("keydown", (e) => {
+      if (e.key === "Tab") {
+        e.preventDefault();
+        const el = e.target;
+        const s = el.selectionStart;
+        const end = el.selectionEnd;
+        el.value = el.value.slice(0, s) + "    " + el.value.slice(end);
+        el.selectionStart = el.selectionEnd = s + 4;
+        scheduleStaticCheck();
+      } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        handleRunAndCheck();
+      }
+    });
+
+    $("runBtn").addEventListener("click", handleRunAndCheck);
+    $("diagnoseBtn").addEventListener("click", handleDiagnose);
+    $("quizBtn").addEventListener("click", handleGenerateQuiz);
+    $("clearStepsBtn").addEventListener("click", () => {
+      if (state.currentLesson) {
+        state.stepsByLesson[state.currentLesson.id] = [];
+        renderSteps();
+      }
+    });
+
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    $("loadFileBtn").addEventListener("click", () => loadSelectedLocalFile(false));
+    $("saveFileBtn").addEventListener("click", async () => {
+      const rel = $("localFileSelect").value;
+      if (!rel) {
+        $("syncStatus").textContent = "请先选择本地文件";
+        return;
+      }
+      try {
+        const res = await api("/api/local_file", { path: rel, code: $("codeEditor").value });
+        state.watchedMtime = res.mtime;
+        $("syncStatus").textContent = `已写回 ${rel}`;
+      } catch (e) {
+        $("syncStatus").textContent = `保存失败：${e.message}`;
+      }
+    });
+
+    $("watchFileToggle").addEventListener("change", (e) => {
+      clearInterval(state.watchTimer);
+      if (e.target.checked) {
+        loadSelectedLocalFile(false);
+        state.watchTimer = setInterval(() => loadSelectedLocalFile(true), 2000);
+      } else {
+        $("syncStatus").textContent = "";
+      }
+    });
+
+    $("openProgressModalBtn").addEventListener("click", () => $("progressModal").classList.add("open"));
+    $("closeProgressModalBtn").addEventListener("click", () => $("progressModal").classList.remove("open"));
+    $("progressModal").addEventListener("click", (e) => {
+      if (e.target === $("progressModal")) $("progressModal").classList.remove("open");
+    });
+    $("checkinTodayBtn").addEventListener("click", async () => {
+      try {
+        const res = await api("/api/progress/checkin", {});
+        renderProgress(res.progress);
+      } catch (e) { console.error(e); }
+    });
+
+    $("openApiModalBtn").addEventListener("click", () => {
+      $("apiKeyInput").value = "";
+      $("apiTestFeedback").innerHTML = "";
+      $("apiModal").classList.add("open");
+    });
+    $("closeApiModalBtn").addEventListener("click", () => $("apiModal").classList.remove("open"));
+    $("apiModal").addEventListener("click", (e) => {
+      if (e.target === $("apiModal")) $("apiModal").classList.remove("open");
+    });
+
+    $("providerSelect").addEventListener("change", (e) => {
+      const p = state.presets[e.target.value];
+      if (p) {
+        $("baseUrlInput").value = p.base_url;
+        $("modelInput").value = p.default_model;
+      }
+    });
+
+    function collectApiPayload() {
+      return {
+        provider: $("providerSelect").value,
+        base_url: $("baseUrlInput").value.trim(),
+        model: $("modelInput").value.trim(),
+        api_key: $("apiKeyInput").value.trim(),
+      };
+    }
+
+    $("saveApiBtn").addEventListener("click", async () => {
+      try {
+        const res = await api("/api/config", collectApiPayload());
+        updateApiUi(res.ai_config);
+        $("apiKeyInput").value = "";
+        $("apiTestFeedback").innerHTML = `<div class="notice-line ok">已保存。</div>`;
+      } catch (e) {
+        $("apiTestFeedback").innerHTML = `<div class="notice-line err">保存失败：${esc(e.message)}</div>`;
+      }
+    });
+
+    $("testApiBtn").addEventListener("click", async () => {
+      const btn = $("testApiBtn");
+      btn.disabled = true;
+      btn.textContent = "测试中...";
+      $("apiTestFeedback").innerHTML = `<div class="notice-line">正在验证接口连接...</div>`;
+      try {
+        const res = await api("/api/config/test", collectApiPayload());
+        updateApiUi(res.ai_config);
+        $("apiKeyInput").value = "";
+        $("apiTestFeedback").innerHTML = `<div class="notice-line ${res.ok ? "ok" : "err"}">${esc(res.message)}</div>`;
+      } catch (e) {
+        $("apiTestFeedback").innerHTML = `<div class="notice-line err">连接失败：${esc(e.message)}</div>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "保存并测试";
+      }
+    });
+
+    // 终端测试交互
+    function renderTermShortcuts() {
+      const mode = $("termModeSelect").value;
+      const list =
+        mode === "docker"
+          ? [
+              { label: "python3 main.py", cmd: "python3 main.py" },
+              { label: "ls -la", cmd: "ls -la" },
+              { label: "whoami", cmd: "whoami" },
+              { label: "测试断网", cmd: "curl -sS --connect-timeout 2 https://example.com" },
+              { label: "测试只读", cmd: "touch /etc/test.txt" },
+            ]
+          : [
+              { label: "python --version", cmd: "python --version" },
+              { label: "ls", cmd: "Get-ChildItem -Name" },
+              { label: "day01/hello.py", cmd: "python day01/hello.py" },
+            ];
+      $("termModeHint").textContent =
+        mode === "docker"
+          ? "左侧代码自动挂载为 main.py（只读、断网、6s 超时）"
+          : "运行目录固定在本地 ai-dev-30days（6s 超时）";
+      $("termShortcuts").innerHTML = list
+        .map((it) => `<button class="cmd-chip" data-cmd="${esc(it.cmd)}" type="button">${esc(it.label)}</button>`)
+        .join("");
+      $("termShortcuts").querySelectorAll(".cmd-chip").forEach((b) => {
+        b.addEventListener("click", () => {
+          $("termCmdInput").value = b.dataset.cmd;
+          runTerminalCmd();
+        });
+      });
+    }
+
+    async function runTerminalCmd() {
+      const input = $("termCmdInput");
+      const cmd = input.value.trim();
+      if (!cmd) return;
+
+      const btn = $("termRunBtn");
+      btn.disabled = true;
+      btn.textContent = "执行中...";
+
+      if (state.termHistory[state.termHistory.length - 1] !== cmd) {
+        state.termHistory.push(cmd);
+      }
+      state.termHistIdx = state.termHistory.length;
+      input.value = "";
+
+      const log = $("termLog");
+      if (log.children.length === 1 && !log.querySelector(".term-entry")) {
+        log.innerHTML = "";
+      }
+
+      const entry = document.createElement("div");
+      entry.className = "term-entry";
+      entry.innerHTML = `
+        <div class="term-cmd-head">
+          <span class="term-cmd-text">$ ${esc(cmd)}</span>
+          <span class="term-cmd-meta">运行中...</span>
+        </div>
+      `;
+      log.appendChild(entry);
+      log.scrollTop = log.scrollHeight;
+
+      try {
+        const res = await api("/api/terminal", {
+          command: cmd,
+          code: $("codeEditor").value,
+          stdin: $("stdinBox").value,
+          mode: $("termModeSelect").value,
+        });
+        const r = res.result;
+        const metaText = `${r.cwd_label} · ${r.elapsed_ms} ms · exit ${r.exit_code}`;
+        const outHtml = r.stdout ? `<pre class="term-out">${esc(r.stdout)}</pre>` : "";
+        const errHtml = r.stderr ? `<pre class="term-err">${esc(r.stderr)}</pre>` : "";
+        const emptyHtml = !r.stdout && !r.stderr ? `<pre class="term-out" style="color:var(--ink-3);">（无输出）</pre>` : "";
+        entry.innerHTML = `
+          <div class="term-cmd-head">
+            <span class="term-cmd-text">$ ${esc(cmd)}</span>
+            <span class="term-cmd-meta ${r.ok ? "" : "fail"}">${esc(metaText)}</span>
+          </div>
+          ${outHtml}${errHtml}${emptyHtml}
+        `;
+      } catch (e) {
+        entry.innerHTML = `
+          <div class="term-cmd-head">
+            <span class="term-cmd-text">$ ${esc(cmd)}</span>
+            <span class="term-cmd-meta fail">请求失败</span>
+          </div>
+          <pre class="term-err">${esc(e.message)}</pre>
+        `;
+      } finally {
+        log.scrollTop = log.scrollHeight;
+        btn.disabled = false;
+        btn.textContent = "执行";
+        input.focus();
+      }
+    }
+
+    $("termModeSelect").addEventListener("change", renderTermShortcuts);
+    $("termRunBtn").addEventListener("click", runTerminalCmd);
+    $("clearTermBtn").addEventListener("click", () => {
+      $("termLog").innerHTML = `<div style="color:var(--ink-3);">输出已清空。</div>`;
+    });
+    $("termCmdInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        runTerminalCmd();
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        if (state.termHistIdx > 0) {
+          state.termHistIdx -= 1;
+          $("termCmdInput").value = state.termHistory[state.termHistIdx] || "";
+        }
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (state.termHistIdx < state.termHistory.length - 1) {
+          state.termHistIdx += 1;
+          $("termCmdInput").value = state.termHistory[state.termHistIdx] || "";
+        } else {
+          state.termHistIdx = state.termHistory.length;
+          $("termCmdInput").value = "";
+        }
+      }
+    });
+
+    bootstrap();
+  </script>
+</body>
+</html>

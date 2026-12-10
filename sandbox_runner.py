@@ -1,0 +1,412 @@
+"""
+sandbox_runner.py —— 第 4 周教材：Docker 安全沙盒 + 本地限时执行器
+作用：把用户写好的 Python 代码放进断网、只读、限内存、限进程数、限时的
+Docker 沙盒里运行，安全返回输出和报错，并把常见英文报错翻译成新手中文提示。
+"""
+
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from pathlib import Path
+
+DEFAULT_DOCKER_IMAGE = os.environ.get("PYCOACH_DOCKER_IMAGE", "openclaw-sandbox:bookworm-slim")
+
+
+def check_docker_status() -> dict:
+    """检查本机 Docker 是否已启动，以及沙盒镜像是否存在。"""
+    try:
+        res = subprocess.run(
+            ["docker", "image", "inspect", DEFAULT_DOCKER_IMAGE],
+            capture_output=True,
+            text=True,
+            timeout=4,
+        )
+        if res.returncode == 0:
+            return {
+                "available": True,
+                "image": DEFAULT_DOCKER_IMAGE,
+                "message": f"Docker 安全沙盒已就绪（{DEFAULT_DOCKER_IMAGE}）",
+            }
+        # Docker 可能在跑，但没有指定镜像，检查是否有 python 镜像或 daemon 是否在线
+        ping = subprocess.run(["docker", "info"], capture_output=True, text=True, timeout=4)
+        if ping.returncode == 0:
+            return {
+                "available": False,
+                "image": DEFAULT_DOCKER_IMAGE,
+                "message": f"Docker 已启动，但未找到镜像 {DEFAULT_DOCKER_IMAGE}，当前将使用本地限时子进程运行。",
+            }
+        return {
+            "available": False,
+            "image": DEFAULT_DOCKER_IMAGE,
+            "message": "Docker Desktop 未启动，当前自动切换为本地限时运行模式。",
+        }
+    except Exception:
+        return {
+            "available": False,
+            "image": DEFAULT_DOCKER_IMAGE,
+            "message": "未检测到可用 Docker，当前使用本地限时运行模式。",
+        }
+
+
+def translate_runtime_error(stderr_text: str) -> dict | None:
+    """把 Python 运行时报错（Traceback）翻译成新手一眼看懂的中文指引。"""
+    if not stderr_text.strip():
+        return None
+
+    lines = [ln for ln in stderr_text.strip().splitlines() if ln.strip()]
+    last_line = lines[-1] if lines else ""
+
+    # 提取最后一次出现在 main.py 中的行号
+    line_matches = re.findall(r'main\.py", line (\d+)', stderr_text)
+    line_no = int(line_matches[-1]) if line_matches else 1
+
+    if "EOFError" in last_line:
+        return {
+            "line": line_no,
+            "error_type": "EOFError",
+            "title": f"第 {line_no} 行 input() 缺少测试输入",
+            "detail": "代码里调用了 input()，但「模拟输入」框里的行数不够。",
+            "hint": "在左下角「模拟输入」框里补足对应行数的测试数据再运行。",
+        }
+    if "ValueError: could not convert string to float" in last_line or "invalid literal for int()" in last_line:
+        return {
+            "line": line_no,
+            "error_type": "ValueError",
+            "title": f"第 {line_no} 行无法把你输入的文字转成数字",
+            "detail": "float() 或 int() 只能转换纯数字（例如 90 或 1.5），如果输入了汉字（比如 1天），转换就会失败。",
+            "hint": "检查模拟输入里填的是不是纯数字，或者在提示语里提醒用户只填数字。",
+        }
+    if "NameError:" in last_line:
+        m = re.search(r"name '([^']+)' is not defined", last_line)
+        var_name = m.group(1) if m else "某个变量"
+        return {
+            "line": line_no,
+            "error_type": "NameError",
+            "title": f"第 {line_no} 行找不到名叫「{var_name}」的盒子（变量）",
+            "detail": f"程序运行到第 {line_no} 行时，没在前面见过 {var_name} 这个变量。",
+            "hint": f"检查 {var_name} 有没有拼错，或者是不是忘了给文字加英文引号。",
+        }
+    if "TypeError:" in last_line:
+        return {
+            "line": line_no,
+            "error_type": "TypeError",
+            "title": f"第 {line_no} 行数据类型不匹配（TypeError）",
+            "detail": f"通常是把文字（str）和数字（int/float）混在一起算了。原始提示：{last_line}",
+            "hint": "做数学运算前先用 int() / float() 转数字；拼进句子里优先用 f\"...\"。",
+        }
+    if "ZeroDivisionError" in last_line:
+        return {
+            "line": line_no,
+            "error_type": "ZeroDivisionError",
+            "title": f"第 {line_no} 行除以 0 了",
+            "detail": "数学和编程里都不能除以 0。",
+            "hint": "检查除数是不是 0，或者用 if 先判断除数不等于 0。",
+        }
+    if "IndexError" in last_line:
+        return {
+            "line": line_no,
+            "error_type": "IndexError",
+            "title": f"第 {line_no} 行列表下标越界了",
+            "detail": "Python 列表是从 0 开始数的（第 1 个元素是 [0]），你取的位置超出了列表长度。",
+            "hint": "先 print(len(列表)) 看看总共有几个元素。",
+        }
+    if "KeyError" in last_line:
+        return {
+            "line": line_no,
+            "error_type": "KeyError",
+            "title": f"第 {line_no} 行字典里没有这个键（Key）",
+            "detail": f"原始提示：{last_line}",
+            "hint": "检查字典的键名有没有拼错（注意大小写和引号），或者用 字典.get('键名') 安全读取。",
+        }
+    if "SyntaxError" in last_line or "IndentationError" in last_line:
+        return {
+            "line": line_no,
+            "error_type": "SyntaxError",
+            "title": f"第 {line_no} 行语法或缩进有误",
+            "detail": last_line,
+            "hint": "对照左侧静态预检的红字提示，先修好中文符号、引号或缩进。",
+        }
+
+    return {
+        "line": line_no,
+        "error_type": "RuntimeError",
+        "title": f"第 {line_no} 行运行报错",
+        "detail": last_line,
+        "hint": "可点击「逐步检查」查看具体原因。",
+    }
+
+
+def run_code(
+    code: str,
+    stdin_text: str = "",
+    prefer_docker: bool = True,
+    timeout_sec: int = 5,
+) -> dict:
+    """
+    在隔离环境里运行 Python 代码并返回完整执行报告。
+    """
+    started = time.perf_counter()
+    docker_info = check_docker_status() if prefer_docker else {"available": False}
+    use_docker = bool(prefer_docker and docker_info.get("available"))
+
+    # 统一换行符，确保末尾有换行供最后一个 input() 正常读取
+    normalized_stdin = stdin_text.replace("\r\n", "\n")
+    if normalized_stdin and not normalized_stdin.endswith("\n"):
+        normalized_stdin += "\n"
+
+    with tempfile.TemporaryDirectory(prefix="pycoach_") as tmpdir:
+        script_path = Path(tmpdir) / "main.py"
+        script_path.write_text(code, encoding="utf-8")
+
+        container_name = f"pycoach-{uuid.uuid4().hex[:10]}"
+        if use_docker:
+            cmd = [
+                "docker",
+                "run",
+                "--rm",
+                "-i",
+                "--name",
+                container_name,
+                "--network",
+                "none",
+                "--read-only",
+                "--memory",
+                "64m",
+                "--pids-limit",
+                "20",
+                "--user",
+                "65534:65534",
+                "--cap-drop",
+                "ALL",
+                "--security-opt",
+                "no-new-privileges",
+                "-e",
+                "PYTHONIOENCODING=utf-8",
+                "-v",
+                f"{tmpdir}:/code:ro",
+                DEFAULT_DOCKER_IMAGE,
+                "python3",
+                "-I",
+                "-X",
+                "utf8",
+                "-u",
+                "/code/main.py",
+            ]
+            env = None
+            runtime_label = "Docker 隔离运行（断网 / 只读 / 64MB）"
+        else:
+            cmd = [sys.executable, "-I", "-X", "utf8", "-u", str(script_path)]
+            env = os.environ.copy()
+            env["PYTHONIOENCODING"] = "utf-8"
+            env["PYTHONUTF8"] = "1"
+            runtime_label = "本地限时运行（5s 超时）"
+
+        try:
+            proc = subprocess.run(
+                cmd,
+                input=normalized_stdin.encode("utf-8"),
+                capture_output=True,
+                timeout=timeout_sec,
+                env=env,
+            )
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            stdout = proc.stdout.decode("utf-8", errors="replace")[:8000]
+            stderr = proc.stderr.decode("utf-8", errors="replace")[:4000]
+            friendly = translate_runtime_error(stderr) if proc.returncode != 0 else None
+            return {
+                "ok": proc.returncode == 0,
+                "exit_code": proc.returncode,
+                "stdout": stdout,
+                "stderr": stderr,
+                "timed_out": False,
+                "elapsed_ms": elapsed_ms,
+                "sandbox_mode": "docker" if use_docker else "local",
+                "runtime_label": runtime_label,
+                "friendly_error": friendly,
+            }
+        except subprocess.TimeoutExpired:
+            if use_docker:
+                subprocess.run(
+                    ["docker", "rm", "-f", container_name],
+                    capture_output=True,
+                    timeout=5,
+                )
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            return {
+                "ok": False,
+                "exit_code": -1,
+                "stdout": "",
+                "stderr": f"TimeoutError: 代码运行超过 {timeout_sec} 秒，已被沙盒强制终止。",
+                "timed_out": True,
+                "elapsed_ms": elapsed_ms,
+                "sandbox_mode": "docker" if use_docker else "local",
+                "runtime_label": runtime_label,
+                "friendly_error": {
+                    "line": 1,
+                    "error_type": "TimeoutError",
+                    "title": f"运行超过 {timeout_sec} 秒，沙盒已自动掐断",
+                    "detail": "可能写出了死循环（比如 while True 忘了停），或者代码卡在等待输入。",
+                    "hint": "检查循环条件会不会永远为真，或者检查模拟输入是否填够了行数。",
+                },
+            }
+        except Exception as exc:
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            return {
+                "ok": False,
+                "exit_code": -1,
+                "stdout": "",
+                "stderr": str(exc),
+                "timed_out": False,
+                "elapsed_ms": elapsed_ms,
+                "sandbox_mode": "docker" if use_docker else "local",
+                "runtime_label": runtime_label,
+                "friendly_error": {
+                    "line": 1,
+                    "error_type": "RunnerError",
+                    "title": "沙盒启动遇到异常",
+                    "detail": str(exc),
+                    "hint": "可以取消勾选 Docker 沙盒改用本地限时运行，或检查 Docker Desktop 是否在线。",
+                },
+            }
+
+
+def run_terminal_command(
+    command: str,
+    code: str = "",
+    stdin_text: str = "",
+    mode: str = "docker",
+    practice_root: Path | None = None,
+    timeout_sec: int = 6,
+) -> dict:
+    """
+    在右侧「终端测试」标签页里执行一条终端命令：
+    - docker 模式：把当前编辑器代码只读挂载为 /work/main.py，在断网/只读/限内存容器里跑 sh 命令
+    - local 模式：在本机 ai-dev-30days 练习目录里跑限时 PowerShell 命令
+    """
+    cmd_text = (command or "").strip()
+    if not cmd_text:
+        return {
+            "ok": False,
+            "exit_code": 1,
+            "stdout": "",
+            "stderr": "请输入要测试的命令。",
+            "elapsed_ms": 0,
+            "mode": mode,
+            "cwd_label": "/work",
+        }
+
+    started = time.perf_counter()
+    normalized_stdin = (stdin_text or "").replace("\r\n", "\n")
+    if normalized_stdin and not normalized_stdin.endswith("\n"):
+        normalized_stdin += "\n"
+
+    docker_ok = check_docker_status().get("available") if mode == "docker" else False
+    use_docker = mode == "docker" and docker_ok
+
+    with tempfile.TemporaryDirectory(prefix="pycoach_term_") as tmpdir:
+        (Path(tmpdir) / "main.py").write_text(code or "", encoding="utf-8")
+        container_name = f"pycoach-term-{uuid.uuid4().hex[:10]}"
+
+        if use_docker:
+            exec_cmd = [
+                "docker",
+                "run",
+                "--rm",
+                "-i",
+                "--name",
+                container_name,
+                "--network",
+                "none",
+                "--read-only",
+                "--memory",
+                "64m",
+                "--pids-limit",
+                "20",
+                "--user",
+                "65534:65534",
+                "--cap-drop",
+                "ALL",
+                "--security-opt",
+                "no-new-privileges",
+                "-e",
+                "PYTHONIOENCODING=utf-8",
+                "-e",
+                "PYTHONUTF8=1",
+                "-v",
+                f"{tmpdir}:/work:ro",
+                "-w",
+                "/work",
+                DEFAULT_DOCKER_IMAGE,
+                "sh",
+                "-c",
+                cmd_text,
+            ]
+            cwd = None
+            env = None
+            cwd_label = "Docker:/work"
+            actual_mode = "docker"
+        else:
+            work_dir = practice_root if (practice_root and practice_root.exists()) else Path(tmpdir)
+            ps_wrapped = (
+                "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+                "$OutputEncoding = [System.Text.Encoding]::UTF8; "
+                + cmd_text
+            )
+            exec_cmd = ["powershell", "-NoProfile", "-Command", ps_wrapped]
+            cwd = str(work_dir)
+            env = os.environ.copy()
+            env["PYTHONIOENCODING"] = "utf-8"
+            env["PYTHONUTF8"] = "1"
+            cwd_label = f"本机:{work_dir.name}"
+            actual_mode = "local"
+
+        try:
+            proc = subprocess.run(
+                exec_cmd,
+                input=normalized_stdin.encode("utf-8"),
+                capture_output=True,
+                timeout=timeout_sec,
+                cwd=cwd,
+                env=env,
+            )
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            return {
+                "ok": proc.returncode == 0,
+                "exit_code": proc.returncode,
+                "stdout": proc.stdout.decode("utf-8", errors="replace")[:8000],
+                "stderr": proc.stderr.decode("utf-8", errors="replace")[:4000],
+                "elapsed_ms": elapsed_ms,
+                "mode": actual_mode,
+                "cwd_label": cwd_label,
+                "timed_out": False,
+            }
+        except subprocess.TimeoutExpired:
+            if use_docker:
+                subprocess.run(["docker", "rm", "-f", container_name], capture_output=True, timeout=5)
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            return {
+                "ok": False,
+                "exit_code": -1,
+                "stdout": "",
+                "stderr": f"命令执行超过 {timeout_sec} 秒，已强制终止。",
+                "elapsed_ms": elapsed_ms,
+                "mode": actual_mode,
+                "cwd_label": cwd_label,
+                "timed_out": True,
+            }
+        except Exception as exc:
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            return {
+                "ok": False,
+                "exit_code": -1,
+                "stdout": "",
+                "stderr": str(exc),
+                "elapsed_ms": elapsed_ms,
+                "mode": actual_mode,
+                "cwd_label": cwd_label,
+                "timed_out": False,
+            }
