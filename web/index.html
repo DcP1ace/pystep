@@ -1427,7 +1427,7 @@
           <pre id="sourceColors" class="source-colors" aria-hidden="true" hidden></pre>
           <div class="gutter" id="editorGutter" aria-hidden="true"></div>
           <textarea
-            id="codeEditor" aria-label="Python 代码编辑器" wrap="off"
+            id="codeEditor" aria-label="在此编写 Python 代码" wrap="off"
             class="editor"
             spellcheck="false"
             autocomplete="off"
@@ -1981,6 +1981,7 @@
     }
 
     async function runStaticCheckNow() {
+      renderGutter();
       const request = ++state.staticRequest;
       const epoch = state.lessonEpoch;
       const code = $("codeEditor").value;
