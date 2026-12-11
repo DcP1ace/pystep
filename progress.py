@@ -66,6 +66,28 @@ LESSON_TO_DAY = {
 }
 CORE_LESSON_IDS = set(LESSON_TO_DAY.keys())
 
+MISTAKE_LABELS = {
+    "CHINESE_PUNCTUATION": "中文全角标点",
+    "SYNTAX_ERROR": "语法或缩进错误",
+    "ASSIGN_IN_CONDITION": "条件里把 == 写成 =",
+    "MISSING_F_PREFIX": "print 漏写 f 前缀",
+    "UNUSED_INPUT": "input() 未存进变量",
+    "STR_ARITHMETIC": "字符串直接做算术",
+    "UNDEFINED_NAME": "变量名拼错或未定义",
+    "MISSING_RETURN": "函数漏写 return",
+    "SHADOW_BUILTIN": "变量名覆盖内置函数",
+    "EOFError": "模拟输入行数不足",
+    "ValueError": "文字转数字失败",
+    "NameError": "变量未定义（NameError）",
+    "TypeError": "数据类型不匹配（TypeError）",
+    "ZeroDivisionError": "除以 0 错误",
+    "IndexError": "列表下标越界",
+    "KeyError": "字典键不存在",
+    "TimeoutError": "运行超时（疑似死循环）",
+    "GRADING_FAILED": "输出未通过关卡全部用例",
+    "RuntimeError": "运行时报错",
+}
+
 
 def _today_str() -> str:
     return date.today().isoformat()
@@ -78,6 +100,7 @@ def _default_progress() -> dict:
         "lessons": {},
         "total_runs": 0,
         "total_quizzes_passed": 0,
+        "mistakes": {"counts": {}, "recent": []},
     }
 
 
@@ -112,6 +135,16 @@ def load_progress() -> dict:
         return enrich_progress(data)
 
 
+def _clean_mistakes(raw_mistakes) -> dict:
+    if not isinstance(raw_mistakes, dict):
+        return {"counts": {}, "recent": []}
+    raw_counts = raw_mistakes.get("counts") if isinstance(raw_mistakes.get("counts"), dict) else {}
+    counts = {str(k): int(v) for k, v in raw_counts.items() if str(k) and int(v) > 0}
+    raw_recent = raw_mistakes.get("recent") if isinstance(raw_mistakes.get("recent"), list) else []
+    recent = [item for item in raw_recent[:20] if isinstance(item, dict) and item.get("code")]
+    return {"counts": counts, "recent": recent}
+
+
 def save_raw_progress(data: dict) -> None:
     clean = {
         "completed_days": sorted(set(int(d) for d in data.get("completed_days", []) if 1 <= int(d) <= 30)),
@@ -119,6 +152,7 @@ def save_raw_progress(data: dict) -> None:
         "lessons": data.get("lessons", {}),
         "total_runs": int(data.get("total_runs", 0)),
         "total_quizzes_passed": int(data.get("total_quizzes_passed", 0)),
+        "mistakes": _clean_mistakes(data.get("mistakes")),
     }
     with _PROGRESS_LOCK:
         fd, temp_name = tempfile.mkstemp(dir=PROGRESS_FILE.parent, prefix=".pystep-progress-")
@@ -142,6 +176,22 @@ def enrich_progress(raw: dict) -> dict:
     lessons_passed = sum(
         1 for lid, info in lessons_map.items() if lid in CORE_LESSON_IDS and info.get("run_passed")
     )
+    mistakes = _clean_mistakes(raw.get("mistakes"))
+    recent_by_code: dict[str, dict] = {}
+    for item in mistakes["recent"]:
+        code = str(item.get("code", ""))
+        if code and code not in recent_by_code:
+            recent_by_code[code] = item
+    weak_spots = [
+        {
+            "code": code,
+            "label": MISTAKE_LABELS.get(code, code),
+            "count": count,
+            "last_lesson_id": (recent_by_code.get(code) or {}).get("lesson_id", ""),
+            "last_title": (recent_by_code.get(code) or {}).get("title", ""),
+        }
+        for code, count in sorted(mistakes["counts"].items(), key=lambda kv: (-kv[1], kv[0]))[:6]
+    ]
     return {
         "completed_days": completed_days,
         "completed_count": len(completed_days),
@@ -155,11 +205,18 @@ def enrich_progress(raw: dict) -> dict:
         "total_core_lessons": len(CORE_LESSON_IDS),
         "total_runs": int(raw.get("total_runs", 0)),
         "total_quizzes_passed": int(raw.get("total_quizzes_passed", 0)),
+        "mistakes": mistakes,
+        "weak_spots": weak_spots,
         "roadmap": ROADMAP_30_DAYS,
     }
 
 
-def record_run(lesson_id: str, passed: bool) -> dict:
+def record_run(
+    lesson_id: str,
+    passed: bool,
+    error_code: str | None = None,
+    error_title: str | None = None,
+) -> dict:
     with _PROGRESS_LOCK:
         raw = load_progress()
         raw["total_runs"] = int(raw.get("total_runs", 0)) + 1
@@ -175,7 +232,32 @@ def record_run(lesson_id: str, passed: bool) -> dict:
             mapped_day = LESSON_TO_DAY.get(lesson_id)
             if mapped_day and mapped_day not in raw["completed_days"]:
                 raw["completed_days"].append(mapped_day)
+        elif error_code:
+            mistakes = _clean_mistakes(raw.get("mistakes"))
+            code_key = str(error_code).strip()[:48]
+            if code_key:
+                mistakes["counts"][code_key] = mistakes["counts"].get(code_key, 0) + 1
+                mistakes["recent"].insert(
+                    0,
+                    {
+                        "date": today,
+                        "lesson_id": lesson_id,
+                        "code": code_key,
+                        "label": MISTAKE_LABELS.get(code_key, code_key),
+                        "title": str(error_title or MISTAKE_LABELS.get(code_key, code_key))[:140],
+                    },
+                )
+                mistakes["recent"] = mistakes["recent"][:20]
+                raw["mistakes"] = mistakes
 
+        save_raw_progress(raw)
+        return enrich_progress(raw)
+
+
+def clear_mistakes() -> dict:
+    with _PROGRESS_LOCK:
+        raw = load_progress()
+        raw["mistakes"] = {"counts": {}, "recent": []}
         save_raw_progress(raw)
         return enrich_progress(raw)
 

@@ -2,12 +2,15 @@
 
 All notable changes to **PyStep** are documented in this file.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-11
 
 ### Added
-- `1280×640` GitHub Social Preview cover (`assets/social-preview.png`) and workbench preview screenshot (`assets/workbench-preview.png`) in `README.md`.
-- CI, Release, License, and Python version badges in `README.md`.
-- Structured GitHub Issue Forms, Pull Request template, `SECURITY.md`, `CONTRIBUTING.md`, and `CHANGELOG.md`.
+- Sandboxed step-by-step variable tracer (`sandbox_runner.trace_code`, `POST /api/trace`, and right-pane `变量追踪` tab) powered by stdlib `sys.settrace` with 200-step loop cap, line highlight in editor gutter, changed-variable badges, and per-step stdout preview.
+- Mistake notebook & weakness profile (`progress.py`, `POST /api/progress/clear_mistakes`, and `progressModal` weakness list with one-click jump-to-lesson).
+- Offline reference code diff comparison (`POST /api/reference_diff`, `对照参考写法（Diff）` button in task bar and pass banner).
+- Per-lesson automatic draft persistence via `localStorage` (cleared cleanly by `重置代码`).
+- Three new beginner static checks in `checker.py`: `ASSIGN_IN_CONDITION` (`if x = 5`), `MISSING_RETURN`, and `SHADOW_BUILTIN`.
+- Zero-to-one beginner guide (`docs/getting-started.md`), `1280×640` Social Preview cover (`assets/social-preview.png`), workbench screenshot, README badges, GitHub templates, `SECURITY.md`, `CONTRIBUTING.md`, and `CHANGELOG.md`.
 
 ## [0.1.0] - 2026-12-11
 
