@@ -1,0 +1,40 @@
+name: Bug 反馈 (Bug Report)
+description: 反馈可复现的程序错误、沙盒问题或判题误报。
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: 问题描述
+      description: 简述预期结果与实际现象。
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤与代码片段
+      description: 请贴出触发问题的关卡名、练习代码或终端命令（注意隐去任何真实 API Key）。
+      render: python
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: 操作系统
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+
+  - type: input
+    id: env
+    attributes:
+      label: 环境版本（Python / Docker）
+      placeholder: 例如 Python 3.12、Docker Desktop 28.x（Linux 容器模式）
+    validations:
+      required: true

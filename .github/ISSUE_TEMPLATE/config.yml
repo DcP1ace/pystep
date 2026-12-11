@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞私密反馈 (Security Advisory)
+    url: https://github.com/DcP1ace/pystep/security/advisories/new
+    about: 如发现沙盒绕过、本地接口越权或密钥泄漏问题，请通过私有安全通告报告。
+  - name: 交流与提问 (Discussions)
+    url: https://github.com/DcP1ace/pystep/discussions
+    about: 交流 Python 学习心得、关卡思路或配置问题。

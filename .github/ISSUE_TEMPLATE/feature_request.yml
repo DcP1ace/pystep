@@ -1,0 +1,20 @@
+name: 功能建议 (Feature Request)
+description: 提议新的练习关卡、语法检查规则或工作台交互改进。
+title: "[feat]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景或痛点
+      description: 你在学习或使用 PyStep 时遇到什么不顺手的地方？
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的实现方式
+      description: 描述你希望新增的按钮、关卡主题或交互方式。
+    validations:
+      required: true
