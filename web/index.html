@@ -1560,7 +1560,6 @@
       stepsByLesson: {},
       lastStatic: null,
       lastRun: null,
-      lastQuiz: null,
       traceData: null,
       traceIndex: 0,
       traceLine: null,
@@ -1918,8 +1917,7 @@
       if (inlineBtn) inlineBtn.addEventListener("click", handleGenerateQuiz);
     }
 
-    function renderQuiz(quiz) {
-      state.lastQuiz = quiz;
+    function renderQuiz(quiz, lessonId, epoch) {
       $("quizSource").textContent =
         quiz.source === "local" ? "本关内置题库" : quiz.source.replace(/^ai:[^/]+\//, "");
 
@@ -1992,8 +1990,10 @@
           const box = $("quizHintBox");
           box.style.display = box.style.display === "none" ? "block" : "none";
         });
-        $("gradeQuizCodeBtn").addEventListener("click", async () => {
-          const btn = $("gradeQuizCodeBtn");
+        const btn = $("gradeQuizCodeBtn");
+        const isCurrent = () => epoch === state.lessonEpoch && btn.isConnected;
+        btn.addEventListener("click", async () => {
+          if (!isCurrent() || btn.disabled) return;
           btn.disabled = true;
           btn.textContent = "运行中...";
           try {
@@ -2003,8 +2003,9 @@
               expected_substrings: cc.expected_substrings || [],
               forbidden_substrings: cc.forbidden_substrings || [],
               prefer_docker: $("useDockerToggle").checked,
-              lesson_id: state.currentLesson.id,
+              lesson_id: lessonId,
             });
+            if (!isCurrent()) return;
             if (res.progress) renderProgress(res.progress);
             const out = res.run?.stdout ? `\n输出：${res.run.stdout.trim()}` : "";
             $("quizCodeResult").innerHTML = `
@@ -2014,10 +2015,14 @@
               </div>
             `;
           } catch (e) {
-            $("quizCodeResult").innerHTML = `<div class="notice-line err">判题异常：${esc(e.message)}</div>`;
+            if (isCurrent()) {
+              $("quizCodeResult").innerHTML = `<div class="notice-line err">判题异常：${esc(e.message)}</div>`;
+            }
           } finally {
-            btn.disabled = false;
-            btn.textContent = "运行判题";
+            if (isCurrent()) {
+              btn.disabled = false;
+              btn.textContent = "运行判题";
+            }
           }
         });
       }
@@ -2025,6 +2030,9 @@
 
     async function handleRunAndCheck() {
       const btn = $("runBtn");
+      const lesson = state.currentLesson;
+      if (!lesson || btn.disabled) return;
+      const epoch = state.lessonEpoch;
       btn.disabled = true;
       btn.textContent = "运行中...";
       try {
@@ -2035,9 +2043,10 @@
           code,
           prev_code: prevCode,
           stdin: $("stdinBox").value,
-          lesson_id: state.currentLesson.id,
+          lesson_id: lesson.id,
           prefer_docker: $("useDockerToggle").checked,
         });
+        if (epoch !== state.lessonEpoch) return;
 
         renderLiveCheck(res.static);
         state.lastRun = res.run;
@@ -2091,7 +2100,7 @@
           $("coachBody").innerHTML = `
             <div class="notice-line warn">
               <div>${esc(res.error_summary)}</div>
-              ${state.currentLesson.criteria_hint ? `<div style="margin-top:4px;">${esc(state.currentLesson.criteria_hint)}</div>` : ""}
+              ${lesson.criteria_hint ? `<div style="margin-top:4px;">${esc(lesson.criteria_hint)}</div>` : ""}
             </div>
           `;
         } else if (res.passed) {
@@ -2106,16 +2115,22 @@
           $("passRefDiffBtn").addEventListener("click", handleCompareReference);
         }
       } catch (e) {
-        $("terminalOut").className = "output-pre err";
-        $("terminalOut").textContent = `请求失败：${e.message}`;
+        if (epoch === state.lessonEpoch) {
+          $("terminalOut").className = "output-pre err";
+          $("terminalOut").textContent = `请求失败：${e.message}`;
+        }
       } finally {
-        btn.disabled = false;
-        btn.textContent = "运行";
+        if (epoch === state.lessonEpoch) {
+          btn.disabled = false;
+          btn.textContent = "运行";
+        }
       }
     }
 
     async function handleDiagnose() {
       const btn = $("diagnoseBtn");
+      if (!state.currentLesson || btn.disabled) return;
+      const epoch = state.lessonEpoch;
       btn.disabled = true;
       btn.textContent = "检查中...";
       switchTab("coach");
@@ -2128,35 +2143,47 @@
           static: state.lastStatic,
           run: state.lastRun,
         });
-        renderDiagnosis(res.diagnosis);
+        if (epoch === state.lessonEpoch) renderDiagnosis(res.diagnosis);
       } catch (e) {
-        $("coachBody").innerHTML = `<div class="notice-line err">检查失败：${esc(e.message)}</div>`;
+        if (epoch === state.lessonEpoch) {
+          $("coachBody").innerHTML = `<div class="notice-line err">检查失败：${esc(e.message)}</div>`;
+        }
       } finally {
-        btn.disabled = false;
-        btn.textContent = "逐步检查";
+        if (epoch === state.lessonEpoch) {
+          btn.disabled = false;
+          btn.textContent = "逐步检查";
+        }
       }
     }
 
     async function handleGenerateQuiz() {
       const btn = $("quizBtn");
+      if (!state.currentLesson || btn.disabled) return;
+      const lessonId = state.currentLesson.id;
+      const epoch = state.lessonEpoch;
       btn.disabled = true;
       btn.textContent = "生成中...";
       switchTab("quiz");
+      $("quizSource").textContent = "";
       $("quizBody").innerHTML = `<div class="notice-line">正在整理本关巩固题...</div>`;
       try {
         const res = await api("/api/quiz", {
           code: $("codeEditor").value,
-          lesson_id: state.currentLesson.id,
+          lesson_id: lessonId,
           steps: getSteps(),
           static: state.lastStatic,
           run: state.lastRun,
         });
-        renderQuiz(res.quiz);
+        if (epoch === state.lessonEpoch) renderQuiz(res.quiz, lessonId, epoch);
       } catch (e) {
-        $("quizBody").innerHTML = `<div class="notice-line err">生成失败：${esc(e.message)}</div>`;
+        if (epoch === state.lessonEpoch) {
+          $("quizBody").innerHTML = `<div class="notice-line err">生成失败：${esc(e.message)}</div>`;
+        }
       } finally {
-        btn.disabled = false;
-        btn.textContent = "巩固题";
+        if (epoch === state.lessonEpoch) {
+          btn.disabled = false;
+          btn.textContent = "巩固题";
+        }
       }
     }
 
@@ -2337,8 +2364,16 @@
       clearTimeout(state.checkTimer);
       state.lessonEpoch++;
       state.currentLesson = lesson;
-      $("traceBtn").disabled = false;
-      $("traceBtn").textContent = "单步追踪";
+      for (const [id, label] of [
+        ["runBtn", "运行"], ["diagnoseBtn", "逐步检查"], ["quizBtn", "巩固题"], ["traceBtn", "单步追踪"],
+      ]) {
+        $(id).disabled = false;
+        $(id).textContent = label;
+      }
+      $("quizSource").textContent = "";
+      $("quizBody").innerHTML = `<div class="muted-empty">完成代码后点击左侧「巩固题」，生成 2 道单选题与 1 道编程改错题。</div>`;
+      $("coachSource").textContent = "";
+      $("coachBody").innerHTML = `<div class="muted-empty">运行代码后可查看定位；点击「逐步检查」按修改历史分析问题。</div>`;
       state.traceData = null;
       state.traceLine = null;
       $("traceCount").textContent = "0";
@@ -2370,7 +2405,10 @@
       $("syncStatus").textContent = restoredDraft ? "已恢复上次草稿" : "";
       state.lastRun = null;
       renderSteps();
+      renderLiveCheck(null);
       runStaticCheckNow();
+      $("terminalRuntime").textContent = "输出（Ctrl + Enter 运行）";
+      $("terminalTiming").textContent = "";
       $("terminalOut").className = "output-pre";
       $("terminalOut").textContent = restoredDraft ? "已恢复上次编辑草稿。" : "已载入练习代码。";
     }
