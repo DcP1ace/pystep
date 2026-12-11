@@ -31,3 +31,14 @@ jobs:
         env:
           PYCOACH_TEST_DOCKER: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.12' && '1' || '0' }}
         run: python -m unittest discover -s tests -v
+      - uses: actions/setup-node@v6
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        with:
+          node-version: "24"
+      - name: Run browser regressions with Docker
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: |
+          deps="$RUNNER_TEMP/pystep-browser"
+          npm install --prefix "$deps" --no-save --no-package-lock playwright@1.66.0
+          node "$deps/node_modules/playwright/cli.js" install --with-deps --only-shell chromium
+          NODE_PATH="$deps/node_modules" node tests/browser-lesson-isolation.mjs
