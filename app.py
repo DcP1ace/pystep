@@ -14,6 +14,7 @@ from pathlib import Path
 
 import ai_coach
 import checker
+import formatter
 import lessons
 import progress
 import sandbox_runner
@@ -155,6 +156,11 @@ class PyCoachHandler(BaseHTTPRequestHandler):
         if path == "/api/check":
             code = str(body.get("code", ""))
             self._send_json(checker.static_check(code))
+            return
+
+        if path == "/api/format":
+            code = str(body.get("code", ""))
+            self._send_json({"ok": True, **formatter.format_python_code(code)})
             return
 
         if path == "/api/run":
