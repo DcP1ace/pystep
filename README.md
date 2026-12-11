@@ -7,6 +7,8 @@
 
 纯 Python 标准库编写的本地代码练习工作台，零第三方依赖，包含静态语法预检、12 级零基础练习阶梯、30 天打卡进度条、Docker 隔离终端测试与可选大模型逐步点评。
 
+[零基础新手入门指南（docs/getting-started.md）](docs/getting-started.md)
+
 <p align="center">
   <img src="assets/workbench-preview.png" alt="PyStep 本地工作台：左侧代码编辑与预检，右侧 Docker 隔离终端测试" width="840" />
 </p>
@@ -61,6 +63,7 @@ python app.py
 ├── ai_coach.py         # 多模型接口适配与结构化点评/出题
 ├── web/index.html      # 亮色极简双栏前端工作台
 ├── tests/              # 单元测试与可选 Docker 集成测试
+├── docs/               # 零基础新手入门指南
 ├── assets/             # 工作台预览图与仓库封面图
 ├── .env.example        # 密钥配置示例
 ├── LICENSE             # MIT 开源协议
