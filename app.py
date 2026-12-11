@@ -4,6 +4,7 @@ app.py —— 本地 Web 服务入口（纯 Python 标准库，零外部依赖�
 访问地址：http://127.0.0.1:8765
 """
 
+import difflib
 import json
 import os
 import secrets
@@ -262,7 +263,8 @@ class PyCoachHandler(BaseHTTPRequestHandler):
 
             # 静态检测已有严重语法错误时，依然可展示清晰报错，不必白跑沙盒
             has_syntax_error = any(
-                i["code"] in ("SYNTAX_ERROR", "CHINESE_PUNCTUATION") for i in static_res["issues"]
+                i["code"] in ("SYNTAX_ERROR", "CHINESE_PUNCTUATION", "ASSIGN_IN_CONDITION")
+                for i in static_res["issues"]
             )
             if has_syntax_error:
                 run_res = {
@@ -296,13 +298,17 @@ class PyCoachHandler(BaseHTTPRequestHandler):
             )
             passed = bool(run_res["ok"] and static_res["ok"] and criteria["passed"])
 
+            error_code = None
             error_summary = ""
             if not static_res["ok"]:
+                error_code = static_res["issues"][0]["code"]
                 error_summary = static_res["issues"][0]["title"]
             elif not run_res["ok"]:
                 fe = run_res.get("friendly_error") or {}
+                error_code = fe.get("error_type") or "RuntimeError"
                 error_summary = fe.get("title") or "运行报错"
             elif not criteria["passed"]:
+                error_code = "GRADING_FAILED"
                 messages = []
                 for case in criteria["failed_cases"]:
                     details = []
@@ -319,7 +325,12 @@ class PyCoachHandler(BaseHTTPRequestHandler):
 
             updated_progress = (
                 progress.load_progress() if run_res["sandbox_mode"] == "blocked"
-                else progress.record_run(lesson_id, passed)
+                else progress.record_run(
+                    lesson_id,
+                    passed,
+                    error_code=None if passed else error_code,
+                    error_title=None if passed else error_summary,
+                )
             )
 
             self._send_json(
@@ -365,7 +376,8 @@ class PyCoachHandler(BaseHTTPRequestHandler):
 
             static_res = checker.static_check(code)
             has_syntax_error = any(
-                i["code"] in ("SYNTAX_ERROR", "CHINESE_PUNCTUATION") for i in static_res["issues"]
+                i["code"] in ("SYNTAX_ERROR", "CHINESE_PUNCTUATION", "ASSIGN_IN_CONDITION")
+                for i in static_res["issues"]
             )
             if has_syntax_error:
                 self._send_json(
@@ -413,6 +425,77 @@ class PyCoachHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if path == "/api/trace":
+            code = str(body.get("code", ""))
+            stdin_text = str(body.get("stdin", ""))
+            prefer_docker = bool(body.get("prefer_docker", True))
+            max_steps = int(body.get("max_steps", 200))
+
+            static_res = checker.static_check(code)
+            has_syntax_error = any(
+                i["code"] in ("SYNTAX_ERROR", "CHINESE_PUNCTUATION", "ASSIGN_IN_CONDITION")
+                for i in static_res["issues"]
+            )
+            if has_syntax_error:
+                trace_res = {
+                    "ok": False,
+                    "steps": [],
+                    "truncated": False,
+                    "stdout": "",
+                    "stderr": "语法预检未通过，未启动追踪。请先修正标红行。",
+                    "elapsed_ms": 0,
+                    "sandbox_mode": "static_blocked",
+                    "runtime_label": "语法预检拦截",
+                    "friendly_error": {
+                        "line": static_res["issues"][0]["line"],
+                        "error_type": static_res["issues"][0]["code"],
+                        "title": static_res["issues"][0]["title"],
+                        "detail": static_res["issues"][0]["detail"],
+                        "hint": static_res["issues"][0]["hint"],
+                    },
+                }
+            else:
+                trace_res = sandbox_runner.trace_code(
+                    code=code,
+                    stdin_text=stdin_text,
+                    prefer_docker=prefer_docker,
+                    max_steps=max_steps,
+                    timeout_sec=5,
+                )
+            self._send_json({"ok": True, "static": static_res, "trace": trace_res})
+            return
+
+        if path == "/api/reference_diff":
+            lesson_id = str(body.get("lesson_id", "L01_vars"))
+            code = str(body.get("code", ""))
+            lesson = lessons.get_lesson_by_id(lesson_id)
+            ref = str(lesson.get("reference_code", ""))
+            user_lines = code.replace("\r\n", "\n").splitlines()
+            ref_lines = ref.replace("\r\n", "\n").splitlines()
+            diff_lines = list(
+                difflib.unified_diff(
+                    user_lines,
+                    ref_lines,
+                    fromfile="你的代码",
+                    tofile="标准写法",
+                    lineterm="",
+                    n=2,
+                )
+            )
+            identical = code.replace("\r\n", "\n").strip() == ref.replace("\r\n", "\n").strip()
+            self._send_json(
+                {
+                    "ok": True,
+                    "lesson_id": lesson["id"],
+                    "reference_code": ref,
+                    "diff_lines": diff_lines,
+                    "identical": identical,
+                    "tips": lesson.get("tips", ""),
+                    "criteria_hint": lesson.get("criteria_hint", ""),
+                }
+            )
+            return
+
         if path == "/api/progress/toggle_day":
             day = int(body.get("day", 1))
             self._send_json({"ok": True, "progress": progress.toggle_day(day)})
@@ -420,6 +503,10 @@ class PyCoachHandler(BaseHTTPRequestHandler):
 
         if path == "/api/progress/checkin":
             self._send_json({"ok": True, "progress": progress.checkin_today()})
+            return
+
+        if path == "/api/progress/clear_mistakes":
+            self._send_json({"ok": True, "progress": progress.clear_mistakes()})
             return
 
         if path == "/api/terminal":

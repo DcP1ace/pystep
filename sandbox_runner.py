@@ -4,6 +4,7 @@ sandbox_runner.py —— 第 4 周教材：Docker 安全沙盒 + 本地限时执
 Docker 沙盒里运行，安全返回输出和报错，并把常见英文报错翻译成新手中文提示。
 """
 
+import json
 import os
 import re
 import subprocess
@@ -437,4 +438,317 @@ def run_terminal_command(
                 "mode": actual_mode,
                 "cwd_label": cwd_label,
                 "timed_out": False,
+            }
+
+
+_TRACE_MARKER = "__PYSTEP_TRACE_JSON__:"
+
+_TRACER_SCRIPT = r'''
+import io
+import json
+import sys
+import types
+
+TARGET = sys.argv[1]
+MAX_STEPS = int(sys.argv[2]) if len(sys.argv) > 2 else 200
+MARKER = "__PYSTEP_TRACE_JSON__:"
+
+with open(TARGET, "r", encoding="utf-8") as fh:
+    source = fh.read()
+source_lines = source.splitlines()
+
+buf = io.StringIO()
+orig_stdout = sys.stdout
+sys.stdout = buf
+
+steps = []
+truncated = False
+last_stdout_pos = 0
+prev_locals_by_scope = {}
+
+
+class _StepLimit(BaseException):
+    pass
+
+
+def _safe_repr(val, max_len=120):
+    try:
+        if isinstance(val, types.FunctionType):
+            return f"<function {val.__name__}>"
+        if isinstance(val, type):
+            return f"<class {val.__name__}>"
+        text = repr(val)
+    except Exception:
+        text = f"<{type(val).__name__}>"
+    if len(text) > max_len:
+        return text[: max_len - 3] + "..."
+    return text
+
+
+def _snapshot_locals(frame):
+    out = {}
+    count = 0
+    for k, v in frame.f_locals.items():
+        if k.startswith("__") and k.endswith("__"):
+            continue
+        if isinstance(v, types.ModuleType):
+            continue
+        out[str(k)] = {"value": _safe_repr(v), "type": type(v).__name__}
+        count += 1
+        if count >= 24:
+            break
+    return out
+
+
+def _trace(frame, event, arg):
+    global truncated, last_stdout_pos
+    if frame.f_code.co_filename != TARGET:
+        return None
+    if event not in ("line", "return", "exception"):
+        return _trace
+    if len(steps) >= MAX_STEPS:
+        truncated = True
+        raise _StepLimit()
+
+    lineno = frame.f_lineno
+    func_name = frame.f_code.co_name
+    scope_key = (func_name, id(frame))
+    snap = _snapshot_locals(frame)
+    prev = prev_locals_by_scope.get(scope_key, {})
+    enriched = {}
+    for k, info in snap.items():
+        changed = (k not in prev) or (prev[k].get("value") != info["value"])
+        enriched[k] = {**info, "changed": changed}
+    prev_locals_by_scope[scope_key] = snap
+
+    full_out = buf.getvalue()
+    delta = full_out[last_stdout_pos:]
+    last_stdout_pos = len(full_out)
+
+    code_line = source_lines[lineno - 1] if 1 <= lineno <= len(source_lines) else ""
+    entry = {
+        "step": len(steps) + 1,
+        "line": lineno,
+        "code": code_line,
+        "event": event,
+        "func": func_name,
+        "locals": enriched,
+        "stdout": full_out[-4000:],
+        "stdout_delta": delta[:1000],
+    }
+    if event == "return" and func_name != "<module>":
+        entry["return_value"] = _safe_repr(arg)
+    if event == "exception" and isinstance(arg, tuple) and len(arg) >= 2:
+        entry["error"] = f"{arg[0].__name__}: {arg[1]}"
+    steps.append(entry)
+    return _trace
+
+
+error_info = None
+try:
+    compiled = compile(source, TARGET, "exec")
+    ns = {"__name__": "__main__", "__file__": TARGET}
+    sys.settrace(_trace)
+    try:
+        exec(compiled, ns, ns)
+    finally:
+        sys.settrace(None)
+except _StepLimit:
+    pass
+except BaseException as exc:
+    error_info = f"{type(exc).__name__}: {exc}"
+finally:
+    sys.settrace(None)
+    sys.stdout = orig_stdout
+
+payload = {
+    "ok": error_info is None,
+    "steps": steps,
+    "truncated": truncated,
+    "stdout": buf.getvalue()[:8000],
+    "error": error_info,
+}
+orig_stdout.write("\n" + MARKER + json.dumps(payload, ensure_ascii=False) + "\n")
+orig_stdout.flush()
+'''
+
+
+def trace_code(
+    code: str,
+    stdin_text: str = "",
+    prefer_docker: bool = True,
+    max_steps: int = 200,
+    timeout_sec: int = 5,
+) -> dict:
+    """
+    在隔离环境（默认 Docker 只读断网容器）里使用标准库 sys.settrace 逐行追踪变量变化。
+    严格遵守与 run_code 相同的安全执行策略（Docker 不可用时绝不静默降级）。
+    """
+    started = time.perf_counter()
+    blocked = None
+    if prefer_docker:
+        docker_info = check_docker_status()
+        if not docker_info["available"]:
+            blocked = docker_info["message"]
+    elif not local_execution_enabled():
+        blocked = "本机执行未启用。请使用 Docker，或在信任代码的情况下显式启用 PYCOACH_ALLOW_LOCAL。"
+    if blocked:
+        return {
+            "ok": False,
+            "steps": [],
+            "truncated": False,
+            "stdout": "",
+            "stderr": blocked,
+            "elapsed_ms": 0,
+            "sandbox_mode": "blocked",
+            "runtime_label": "追踪已阻止",
+            "friendly_error": None,
+        }
+
+    use_docker = prefer_docker
+    normalized_stdin = (stdin_text or "").replace("\r\n", "\n")
+    if normalized_stdin and not normalized_stdin.endswith("\n"):
+        normalized_stdin += "\n"
+
+    capped_steps = max(10, min(int(max_steps), 300))
+
+    with tempfile.TemporaryDirectory(prefix="pycoach_trace_") as tmpdir:
+        script_path = Path(tmpdir) / "main.py"
+        tracer_path = Path(tmpdir) / "_tracer.py"
+        script_path.write_text(code, encoding="utf-8")
+        tracer_path.write_text(_TRACER_SCRIPT, encoding="utf-8")
+        script_path.chmod(0o644)
+        tracer_path.chmod(0o644)
+
+        container_name = f"pycoach-trace-{uuid.uuid4().hex[:10]}"
+        if use_docker:
+            cmd = [
+                "docker",
+                "run",
+                "--rm",
+                "-i",
+                "--name",
+                container_name,
+                "--network",
+                "none",
+                "--read-only",
+                "--memory",
+                "64m",
+                "--pids-limit",
+                "20",
+                "--user",
+                "65534:65534",
+                "--cap-drop",
+                "ALL",
+                "--security-opt",
+                "no-new-privileges",
+                "-e",
+                "PYTHONIOENCODING=utf-8",
+                "-v",
+                f"{script_path}:/work/main.py:ro",
+                "-v",
+                f"{tracer_path}:/work/_tracer.py:ro",
+                "-w",
+                "/work",
+                "--",
+                DEFAULT_DOCKER_IMAGE,
+                "python3",
+                "-I",
+                "-X",
+                "utf8",
+                "-u",
+                "/work/_tracer.py",
+                "/work/main.py",
+                str(capped_steps),
+            ]
+            env = None
+            runtime_label = "Docker 沙盒单步追踪（只读 / 断网）"
+        else:
+            cmd = [
+                sys.executable,
+                "-I",
+                "-X",
+                "utf8",
+                "-u",
+                str(tracer_path),
+                str(script_path),
+                str(capped_steps),
+            ]
+            env = os.environ.copy()
+            env["PYTHONIOENCODING"] = "utf-8"
+            env["PYTHONUTF8"] = "1"
+            runtime_label = "本机单步追踪（5s 超时）"
+
+        try:
+            proc = subprocess.run(
+                cmd,
+                input=normalized_stdin.encode("utf-8"),
+                capture_output=True,
+                timeout=timeout_sec,
+                env=env,
+            )
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            raw_out = proc.stdout.decode("utf-8", errors="replace")
+            raw_err = proc.stderr.decode("utf-8", errors="replace")[:4000]
+            marker_pos = raw_out.rfind(_TRACE_MARKER)
+            if marker_pos == -1:
+                friendly = translate_runtime_error(raw_err)
+                return {
+                    "ok": False,
+                    "steps": [],
+                    "truncated": False,
+                    "stdout": "",
+                    "stderr": raw_err or "单步追踪未返回有效轨迹。",
+                    "elapsed_ms": elapsed_ms,
+                    "sandbox_mode": "docker" if use_docker else "local",
+                    "runtime_label": runtime_label,
+                    "friendly_error": friendly,
+                }
+            data = json.loads(raw_out[marker_pos + len(_TRACE_MARKER):].strip())
+            err_text = data.get("error") or ""
+            friendly = translate_runtime_error(err_text) if err_text else None
+            return {
+                "ok": bool(data.get("ok")),
+                "steps": data.get("steps") or [],
+                "truncated": bool(data.get("truncated")),
+                "stdout": data.get("stdout", ""),
+                "stderr": err_text or raw_err,
+                "elapsed_ms": elapsed_ms,
+                "sandbox_mode": "docker" if use_docker else "local",
+                "runtime_label": runtime_label,
+                "friendly_error": friendly,
+            }
+        except subprocess.TimeoutExpired:
+            if use_docker:
+                subprocess.run(["docker", "rm", "-f", container_name], capture_output=True, timeout=5)
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            return {
+                "ok": False,
+                "steps": [],
+                "truncated": True,
+                "stdout": "",
+                "stderr": f"TimeoutError: 单步追踪超过 {timeout_sec} 秒，已被沙盒终止。",
+                "elapsed_ms": elapsed_ms,
+                "sandbox_mode": "docker" if use_docker else "local",
+                "runtime_label": runtime_label,
+                "friendly_error": {
+                    "line": 1,
+                    "error_type": "TimeoutError",
+                    "title": f"追踪超过 {timeout_sec} 秒，沙盒已自动掐断",
+                    "detail": "可能写出了死循环或缺少模拟输入行数。",
+                    "hint": "检查循环终止条件和左下角「模拟输入」行数。",
+                },
+            }
+        except Exception as exc:
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            return {
+                "ok": False,
+                "steps": [],
+                "truncated": False,
+                "stdout": "",
+                "stderr": str(exc),
+                "elapsed_ms": elapsed_ms,
+                "sandbox_mode": "docker" if use_docker else "local",
+                "runtime_label": runtime_label,
+                "friendly_error": None,
             }

@@ -14,6 +14,7 @@ import ai_coach
 import app
 import checker
 import formatter
+import lessons
 import progress
 import sandbox_runner
 
@@ -40,6 +41,7 @@ class TestExecutionPolicy(unittest.TestCase):
             sandbox_runner.subprocess, "run"
         ) as execute, patch.dict(os.environ, {"PYCOACH_ALLOW_LOCAL": "1"}):
             self.assertEqual(sandbox_runner.run_code('print("demo")')["sandbox_mode"], "blocked")
+            self.assertEqual(sandbox_runner.trace_code('print("demo")')["sandbox_mode"], "blocked")
             self.assertEqual(sandbox_runner.run_terminal_command("echo demo")["mode"], "blocked")
             execute.assert_not_called()
 
@@ -48,6 +50,7 @@ class TestExecutionPolicy(unittest.TestCase):
             sandbox_runner.subprocess, "run"
         ) as execute:
             self.assertEqual(sandbox_runner.run_code('print("demo")', prefer_docker=False)["sandbox_mode"], "blocked")
+            self.assertEqual(sandbox_runner.trace_code('print("demo")', prefer_docker=False)["sandbox_mode"], "blocked")
             self.assertEqual(sandbox_runner.run_terminal_command("echo demo", mode="local")["mode"], "blocked")
             execute.assert_not_called()
 
@@ -58,6 +61,29 @@ class TestExecutionPolicy(unittest.TestCase):
             self.assertEqual(sandbox_runner.run_code('print("demo")', prefer_docker=False)["sandbox_mode"], "local")
             self.assertEqual(sandbox_runner.run_terminal_command("echo demo", mode="local")["mode"], "local")
             self.assertEqual(execute.call_count, 2)
+
+    def test_trace_code_captures_variables_return_and_truncates_loops(self):
+        code = (
+            "def double(n):\n"
+            "    res = n * 2\n"
+            "    return res\n"
+            "x = double(6)\n"
+            "print(x)\n"
+        )
+        with patch.dict(os.environ, {"PYCOACH_ALLOW_LOCAL": "1"}):
+            tr = sandbox_runner.trace_code(code, prefer_docker=False, max_steps=100)
+        self.assertTrue(tr["ok"], tr)
+        self.assertFalse(tr["truncated"])
+        self.assertEqual(tr["stdout"].strip(), "12")
+        self.assertTrue(any(s.get("return_value") == "12" for s in tr["steps"]))
+        self.assertEqual(tr["steps"][-1]["locals"]["x"]["value"], "12")
+
+        # Infinite/long loop stops cleanly at max_steps
+        with patch.dict(os.environ, {"PYCOACH_ALLOW_LOCAL": "1"}):
+            loop_tr = sandbox_runner.trace_code("i = 0\nwhile i < 500:\n    i += 1\n", prefer_docker=False, max_steps=15)
+        self.assertTrue(loop_tr["ok"])
+        self.assertTrue(loop_tr["truncated"])
+        self.assertEqual(len(loop_tr["steps"]), 15)
 
 
 class TestCredentials(TemporaryState):
@@ -121,6 +147,26 @@ class TestEditor(unittest.TestCase):
         raw = checker.static_check("minutes = input()\nprint(minutes / 60)\n")
         self.assertIn("STR_ARITHMETIC", {issue["code"] for issue in raw["issues"]})
 
+    def test_beginner_checks_assign_missing_return_shadow_builtin(self):
+        r1 = checker.static_check("x = 1\nif x = 2:\n    print(x)\n")
+        self.assertFalse(r1["ok"])
+        self.assertIn("ASSIGN_IN_CONDITION", {i["code"] for i in r1["issues"]})
+
+        r2 = checker.static_check("def calc(a):\n    total = a + 1\nans = calc(5)\nprint(ans)\n")
+        self.assertTrue(r2["ok"])
+        self.assertIn("MISSING_RETURN", {i["code"] for i in r2["issues"]})
+
+        r3 = checker.static_check("list = [1, 2]\nprint(list)\n")
+        self.assertTrue(r3["ok"])
+        self.assertIn("SHADOW_BUILTIN", {i["code"] for i in r3["issues"]})
+
+        # Ensure zero false positives across all built-in lesson reference solutions
+        for lesson in lessons.LESSONS:
+            with self.subTest(lesson=lesson["id"]):
+                res = checker.static_check(lesson["reference_code"])
+                self.assertTrue(res["ok"])
+                self.assertEqual(res["issues"], [])
+
 
 class TestProgress(TemporaryState):
     def test_new_state_and_saved_progress(self):
@@ -155,6 +201,19 @@ class TestProgress(TemporaryState):
                 progress.record_run("L01_vars", True)
         self.assertEqual(progress.load_progress()["total_runs"], 1)
         self.assertEqual(list(self.root.glob(".pystep-progress-*")), [])
+
+    def test_mistakes_notebook_records_weak_spots_and_clears(self):
+        progress.record_run("L02_input", False, error_code="CHINESE_PUNCTUATION", error_title="中文括号")
+        progress.record_run("L02_input", False, error_code="CHINESE_PUNCTUATION", error_title="中文括号")
+        progress.record_run("L01_vars", False, error_code="MISSING_F_PREFIX", error_title="漏 f")
+        loaded = progress.load_progress()
+        self.assertEqual(loaded["weak_spots"][0]["code"], "CHINESE_PUNCTUATION")
+        self.assertEqual(loaded["weak_spots"][0]["count"], 2)
+        self.assertEqual(loaded["weak_spots"][0]["last_lesson_id"], "L02_input")
+        self.assertEqual(loaded["weak_spots"][1]["code"], "MISSING_F_PREFIX")
+        cleared = progress.clear_mistakes()
+        self.assertEqual(cleared["weak_spots"], [])
+        self.assertEqual(cleared["mistakes"]["counts"], {})
 
 
 class LocalService(TemporaryState):
@@ -242,6 +301,47 @@ class TestHttp(LocalService):
         self.assertFalse(result["passed"])
         self.assertEqual([case["name"] for case in result["criteria"]["failed_cases"]], ["低于目标"])
 
+    def test_v020_trace_reference_diff_and_mistakes_http_endpoints(self):
+        # All new mutating routes enforce session token
+        for path in ("/api/trace", "/api/reference_diff", "/api/progress/clear_mistakes"):
+            status, _ = self.request("POST", path, {}, {"Content-Type": "application/json"})
+            self.assertEqual(status, 403)
+
+        headers = self.session_headers()
+
+        # Reference diff compares user code against lesson reference_code
+        status, ref = self.request("POST", "/api/reference_diff", {
+            "lesson_id": "L01_vars", "code": 'name = ""\ndays = 0\n',
+        }, headers)
+        self.assertEqual(status, 200)
+        self.assertFalse(ref["identical"])
+        self.assertIn('name = "超弟"', ref["reference_code"])
+        self.assertTrue(any(ln.startswith("+") for ln in ref["diff_lines"]))
+
+        # Trace blocks syntax errors statically and traces valid code with local opt-in
+        status, bad_tr = self.request("POST", "/api/trace", {"code": "if x = 1:\n    pass\n"}, headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(bad_tr["trace"]["sandbox_mode"], "static_blocked")
+
+        with patch.dict(os.environ, {"PYCOACH_ALLOW_LOCAL": "1"}):
+            status, ok_tr = self.request("POST", "/api/trace", {
+                "code": "a = 2\nb = a + 3\nprint(b)\n", "prefer_docker": False,
+            }, headers)
+        self.assertEqual(status, 200)
+        self.assertTrue(ok_tr["trace"]["ok"])
+        self.assertEqual(ok_tr["trace"]["stdout"].strip(), "5")
+
+        # Run with syntax error records mistake, and clear_mistakes empties it
+        status, run_res = self.request("POST", "/api/run", {
+            "lesson_id": "L02_input", "code": 'name = input（"hi"）\n',
+        }, headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(run_res["progress"]["weak_spots"][0]["code"], "CHINESE_PUNCTUATION")
+
+        status, clr = self.request("POST", "/api/progress/clear_mistakes", {}, headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(clr["progress"]["weak_spots"], [])
+
 
 @unittest.skipUnless(os.environ.get("PYCOACH_TEST_DOCKER") == "1", "Docker integration is opt-in")
 class TestLiveDocker(LocalService):
@@ -267,3 +367,13 @@ class TestLiveDocker(LocalService):
         self.assertEqual(status, 200)
         self.assertEqual(term["result"]["mode"], "docker")
         self.assertEqual(term["result"]["stdout"], "term-demo\n")
+
+        status, tr = self.request("POST", "/api/trace", {
+            "code": "total = 0\nfor n in [1, 2]:\n    total += n\nprint(total)\n",
+            "prefer_docker": True,
+        }, headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(tr["trace"]["sandbox_mode"], "docker")
+        self.assertTrue(tr["trace"]["ok"])
+        self.assertEqual(tr["trace"]["stdout"].strip(), "3")
+        self.assertGreaterEqual(len(tr["trace"]["steps"]), 5)

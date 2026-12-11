@@ -1084,6 +1084,144 @@
       border-radius: 4px;
     }
 
+    /* v0.2.0: 单步追踪 / 错题本 / 参考对比（沿用亮色极简体系） */
+    .gutter-ln.trace-cur {
+      background: #18181b;
+      color: #ffffff;
+      font-weight: 700;
+      border-radius: 2px;
+    }
+
+    .hint-strip {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 6px;
+    }
+
+    .trace-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+
+    .trace-nav {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .trace-slider {
+      width: 100%;
+      accent-color: #18181b;
+      margin: 4px 0 10px;
+    }
+
+    .trace-line-card {
+      border: 1px solid var(--line);
+      background: var(--bg-subtle);
+      border-radius: 4px;
+      padding: 8px 10px;
+      margin-bottom: 10px;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+    }
+
+    .trace-badge {
+      display: inline-block;
+      font-size: 11px;
+      font-family: var(--font-sans);
+      padding: 1px 6px;
+      border: 1px solid var(--line-strong);
+      border-radius: 3px;
+      color: var(--ink-2);
+      background: #ffffff;
+      margin-right: 6px;
+    }
+
+    .var-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+      margin-bottom: 10px;
+    }
+
+    .var-table th,
+    .var-table td {
+      text-align: left;
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--line);
+      font-family: var(--font-mono);
+      vertical-align: top;
+    }
+
+    .var-table th {
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      color: var(--ink-3);
+      font-weight: 500;
+    }
+
+    .var-row-changed {
+      background: #f0fdf4;
+    }
+
+    .var-tag-changed {
+      display: inline-block;
+      font-family: var(--font-sans);
+      font-size: 10.5px;
+      color: #15803d;
+      border: 1px solid #bbf7d0;
+      background: #ffffff;
+      border-radius: 3px;
+      padding: 0 4px;
+      margin-left: 4px;
+    }
+
+    .mistake-sec {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--line);
+    }
+
+    .mistake-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .mistake-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 7px 10px;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      background: var(--bg-subtle);
+      font-size: 12.5px;
+    }
+
+    .ref-diff-pre {
+      margin: 8px 0 0;
+      padding: 8px 10px;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      background: var(--bg-subtle);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.5;
+      overflow-x: auto;
+      white-space: pre;
+    }
+
     @media (max-width: 960px) {
       .split { grid-template-columns: 1fr; overflow-y: auto; }
       .app { height: auto; min-height: 100vh; overflow: auto; }
@@ -1129,10 +1267,13 @@
           </div>
           <p class="task-goal" id="lessonGoal"></p>
           <p class="task-tip" id="lessonTip"></p>
-          <details class="cheatsheet" id="cheatsheetBox">
-            <summary>语法参考示例</summary>
-            <pre id="lessonCheatsheet"></pre>
-          </details>
+          <div class="hint-strip">
+            <details class="cheatsheet" id="cheatsheetBox" style="margin-top:0;">
+              <summary>语法参考示例</summary>
+              <pre id="lessonCheatsheet"></pre>
+            </details>
+            <button class="btn-text" id="compareRefBtn" type="button" style="font-size:12px;">对照参考写法（Diff）</button>
+          </div>
         </div>
 
         <div class="sync-bar">
@@ -1172,6 +1313,7 @@
           <div class="dock-actions">
             <div class="btn-row">
               <button class="btn-solid" id="runBtn" type="button">运行</button>
+              <button class="btn-outline" id="traceBtn" type="button" title="在沙盒里逐行看变量变化">单步追踪</button>
               <button class="btn-outline" id="diagnoseBtn" type="button">逐步检查</button>
               <button class="btn-outline" id="quizBtn" type="button">巩固题</button>
             </div>
@@ -1196,6 +1338,9 @@
         <nav class="tabs" role="tablist">
           <button class="tab-btn active" data-tab="coach" type="button" aria-selected="true">
             代码检查 <span class="tab-num" id="issueCount">0</span>
+          </button>
+          <button class="tab-btn" data-tab="trace" type="button" aria-selected="false">
+            变量追踪 <span class="tab-num" id="traceCount">0</span>
           </button>
           <button class="tab-btn" data-tab="steps" type="button" aria-selected="false">
             修改步骤 <span class="tab-num" id="stepCount">0</span>
@@ -1225,6 +1370,16 @@
             <div id="coachBody">
               <div class="muted-empty">运行代码后可查看定位；点击「逐步检查」按修改历史分析问题。</div>
             </div>
+          </div>
+        </div>
+
+        <div class="panel" id="tab-trace">
+          <div class="block-head">
+            <span>逐行变量追踪（sys.settrace）</span>
+            <span class="block-sub" id="traceMeta"></span>
+          </div>
+          <div id="traceBody">
+            <div class="muted-empty">点击左侧「单步追踪」，即可在安全沙盒中逐行查看每个变量的值变化与输出。</div>
           </div>
         </div>
 
@@ -1321,6 +1476,16 @@
       </div>
 
       <div id="roadmapMatrix"></div>
+
+      <div class="mistake-sec">
+        <div class="block-head">
+          <span>高频薄弱点与错题复盘</span>
+          <button class="btn-text" id="clearMistakesBtn" type="button">清空记录</button>
+        </div>
+        <div id="weakSpotsList">
+          <div class="muted-empty" style="padding:10px 0;">暂无错题记录。平时运行踩到的语法或判题坑会自动汇总在这里。</div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -1396,6 +1561,10 @@
       lastStatic: null,
       lastRun: null,
       lastQuiz: null,
+      traceData: null,
+      traceIndex: 0,
+      traceLine: null,
+      draftTimer: null,
       watchedMtime: 0,
       watchTimer: null,
       checkTimer: null,
@@ -1518,6 +1687,33 @@
         });
       });
 
+      const weakEl = $("weakSpotsList");
+      const weak = prog.weak_spots || [];
+      if (!weak.length) {
+        weakEl.innerHTML = `<div class="muted-empty" style="padding:10px 0;">暂无错题记录。平时运行踩到的语法或判题坑会自动汇总在这里。</div>`;
+      } else {
+        weakEl.innerHTML = `<div class="mistake-list">${weak
+          .map(
+            (w) => `
+            <div class="mistake-item">
+              <div>
+                <strong>${esc(w.label)}</strong>
+                <span style="color:var(--ink-3);margin-left:6px;">累计 ${w.count} 次</span>
+                ${w.last_title ? `<div style="font-size:11.5px;color:var(--ink-3);margin-top:2px;">最近：${esc(w.last_title)}</div>` : ""}
+              </div>
+              ${w.last_lesson_id ? `<button class="btn-outline jump-weak-btn" data-lesson="${esc(w.last_lesson_id)}" type="button">去重练</button>` : ""}
+            </div>
+          `
+          )
+          .join("")}</div>`;
+        weakEl.querySelectorAll(".jump-weak-btn").forEach((b) => {
+          b.addEventListener("click", () => {
+            selectLesson(b.dataset.lesson);
+            $("progressModal").classList.remove("open");
+          });
+        });
+      }
+
       renderLessonOptions();
     }
 
@@ -1529,7 +1725,8 @@
       }
       let html = "";
       for (let i = 1; i <= lines; i++) {
-        const cls = sevMap[i] === "error" ? "err" : sevMap[i] === "warning" ? "warn" : "";
+        const isTrace = state.traceLine === i;
+        const cls = isTrace ? "trace-cur" : sevMap[i] === "error" ? "err" : sevMap[i] === "warning" ? "warn" : "";
         html += `<div class="gutter-ln ${cls}">${i}</div>`;
       }
       $("editorGutter").innerHTML = html;
@@ -1586,10 +1783,28 @@
       } catch (e) { console.error(e); }
     }
 
+    function saveDraftNow() {
+      if (!state.currentLesson) return;
+      try {
+        localStorage.setItem(`pystep_draft_v1:${state.currentLesson.id}`, $("codeEditor").value);
+        localStorage.setItem(`pystep_stdin_v1:${state.currentLesson.id}`, $("stdinBox").value);
+      } catch (_) {}
+    }
+
+    function clearDraftForLesson(lessonId) {
+      try {
+        localStorage.removeItem(`pystep_draft_v1:${lessonId}`);
+        localStorage.removeItem(`pystep_stdin_v1:${lessonId}`);
+      } catch (_) {}
+    }
+
     function scheduleStaticCheck() {
+      state.traceLine = null;
       renderGutter();
       clearTimeout(state.checkTimer);
       state.checkTimer = setTimeout(runStaticCheckNow, 360);
+      clearTimeout(state.draftTimer);
+      state.draftTimer = setTimeout(saveDraftNow, 250);
     }
 
     function renderSteps() {
@@ -1858,9 +2073,13 @@
         } else if (res.passed) {
           $("coachBody").innerHTML = `
             <div class="notice-line ok">第 ${steps.length} 步已通过验证。</div>
-            <button class="btn-solid" id="passQuizBtn" type="button">去做巩固题</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn-solid" id="passQuizBtn" type="button">去做巩固题</button>
+              <button class="btn-outline" id="passRefDiffBtn" type="button">对照标准写法</button>
+            </div>
           `;
           $("passQuizBtn").addEventListener("click", handleGenerateQuiz);
+          $("passRefDiffBtn").addEventListener("click", handleCompareReference);
         }
       } catch (e) {
         $("terminalOut").className = "output-pre err";
@@ -1917,9 +2136,163 @@
       }
     }
 
+    function renderTraceStep(index) {
+      const tr = state.traceData;
+      const steps = tr?.steps || [];
+      if (!steps.length) return;
+      const idx = Math.max(0, Math.min(index, steps.length - 1));
+      state.traceIndex = idx;
+      const cur = steps[idx];
+      state.traceLine = cur.line;
+      renderGutter();
+
+      const evLabel =
+        cur.event === "return"
+          ? cur.func === "<module>"
+            ? "程序结束"
+            : `函数 ${cur.func} 返回`
+          : cur.event === "exception"
+            ? "触发异常"
+            : "准备执行";
+
+      const localsEntries = Object.entries(cur.locals || {});
+      const varsHtml = localsEntries.length
+        ? `<table class="var-table">
+            <thead><tr><th>变量名</th><th>类型</th><th>当前值</th></tr></thead>
+            <tbody>
+              ${localsEntries
+                .map(
+                  ([k, info]) => `
+                <tr class="${info.changed ? "var-row-changed" : ""}">
+                  <td>${esc(k)}${info.changed ? '<span class="var-tag-changed">变化</span>' : ""}</td>
+                  <td style="color:var(--ink-3);">${esc(info.type)}</td>
+                  <td>${esc(info.value)}</td>
+                </tr>`
+                )
+                .join("")}
+            </tbody>
+          </table>`
+        : `<div class="muted-empty" style="padding:8px 0;">当前作用域还没有用户变量。</div>`;
+
+      const extraLine =
+        cur.return_value !== undefined
+          ? `<div class="notice-line ok">返回值：<code>${esc(cur.return_value)}</code></div>`
+          : cur.error
+            ? `<div class="notice-line err">异常：${esc(cur.error)}</div>`
+            : "";
+
+      const truncNote = tr.truncated
+        ? `<div class="notice-line warn">代码执行超过步数上限，已截断至前 ${steps.length} 步。</div>`
+        : "";
+
+      $("traceBody").innerHTML = `
+        <div class="trace-controls">
+          <span style="font-size:12.5px;color:var(--ink-2);">第 <strong>${idx + 1}</strong> / ${steps.length} 步 · L${cur.line} · ${esc(cur.func)}</span>
+          <div class="trace-nav">
+            <button class="btn-outline" id="traceFirstBtn" type="button" ${idx === 0 ? "disabled" : ""}>首步</button>
+            <button class="btn-outline" id="tracePrevBtn" type="button" ${idx === 0 ? "disabled" : ""}>上一步</button>
+            <button class="btn-solid" id="traceNextBtn" type="button" ${idx === steps.length - 1 ? "disabled" : ""}>下一步</button>
+            <button class="btn-outline" id="traceLastBtn" type="button" ${idx === steps.length - 1 ? "disabled" : ""}>末步</button>
+          </div>
+        </div>
+        <input class="trace-slider" id="traceSlider" type="range" min="0" max="${steps.length - 1}" value="${idx}" />
+        <div class="trace-line-card">
+          <span class="trace-badge">${esc(evLabel)}</span>
+          <span>L${cur.line}: ${esc(cur.code || "（空行）")}</span>
+        </div>
+        ${extraLine}
+        ${truncNote}
+        <div class="block-head" style="margin-top:4px;"><span>当前变量状态</span></div>
+        ${varsHtml}
+        <div class="block-head" style="margin-top:8px;"><span>截至本步的输出（stdout）</span></div>
+        <pre class="ref-diff-pre">${esc(cur.stdout || "（尚无输出）")}</pre>
+      `;
+
+      $("traceFirstBtn").addEventListener("click", () => renderTraceStep(0));
+      $("tracePrevBtn").addEventListener("click", () => renderTraceStep(idx - 1));
+      $("traceNextBtn").addEventListener("click", () => renderTraceStep(idx + 1));
+      $("traceLastBtn").addEventListener("click", () => renderTraceStep(steps.length - 1));
+      $("traceSlider").addEventListener("input", (e) => renderTraceStep(Number(e.target.value)));
+    }
+
+    async function handleTraceCode() {
+      const btn = $("traceBtn");
+      btn.disabled = true;
+      btn.textContent = "追踪中...";
+      switchTab("trace");
+      $("traceBody").innerHTML = `<div class="notice-line">正在沙盒里采集逐行变量轨迹...</div>`;
+      try {
+        const res = await api("/api/trace", {
+          code: $("codeEditor").value,
+          stdin: $("stdinBox").value,
+          prefer_docker: $("useDockerToggle").checked,
+          max_steps: 200,
+        });
+        renderLiveCheck(res.static);
+        const tr = res.trace;
+        state.traceData = tr;
+        $("traceMeta").textContent = `${tr.runtime_label} · ${tr.elapsed_ms} ms`;
+        $("traceCount").textContent = String((tr.steps || []).length);
+
+        if (!tr.steps || !tr.steps.length) {
+          state.traceLine = null;
+          renderGutter();
+          const fe = tr.friendly_error;
+          const detail = fe ? `第 ${fe.line} 行：${fe.title} — ${fe.hint}` : tr.stderr || "未采集到可执行步骤。";
+          $("traceBody").innerHTML = `<div class="notice-line err">${esc(detail)}</div>`;
+          return;
+        }
+        renderTraceStep(0);
+      } catch (e) {
+        $("traceBody").innerHTML = `<div class="notice-line err">追踪失败：${esc(e.message)}</div>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "单步追踪";
+      }
+    }
+
+    async function handleCompareReference() {
+      if (!state.currentLesson) return;
+      switchTab("coach");
+      $("coachSource").textContent = "离线参考对比";
+      try {
+        const res = await api("/api/reference_diff", {
+          lesson_id: state.currentLesson.id,
+          code: $("codeEditor").value,
+        });
+        const diffHtml = res.identical
+          ? `<div class="notice-line ok">你的代码与参考写法完全一致。</div>`
+          : `<div class="ref-diff-pre">${(res.diff_lines || [])
+              .map((ln) => {
+                const cls = ln.startsWith("+") && !ln.startsWith("+++")
+                  ? "diff-ln add"
+                  : ln.startsWith("-") && !ln.startsWith("---")
+                    ? "diff-ln remove"
+                    : "diff-ln";
+                return `<div class="${cls}">${esc(ln)}</div>`;
+              })
+              .join("")}</div>`;
+        $("coachBody").innerHTML = `
+          ${res.criteria_hint ? `<div class="notice-line">过关要点：${esc(res.criteria_hint)}</div>` : ""}
+          ${diffHtml}
+          <details class="ref-code" style="margin-top:8px;">
+            <summary>查看完整参考写法</summary>
+            <pre>${esc(res.reference_code)}</pre>
+          </details>
+        `;
+      } catch (e) {
+        $("coachBody").innerHTML = `<div class="notice-line err">对比失败：${esc(e.message)}</div>`;
+      }
+    }
+
     function selectLesson(lessonId) {
       const lesson = state.lessons.find((l) => l.id === lessonId) || state.lessons[0];
       state.currentLesson = lesson;
+      state.traceData = null;
+      state.traceLine = null;
+      $("traceCount").textContent = "0";
+      $("traceMeta").textContent = "";
+      $("traceBody").innerHTML = `<div class="muted-empty">点击左侧「单步追踪」，即可在安全沙盒中逐行查看每个变量的值变化与输出。</div>`;
       $("lessonSelect").value = lesson.id;
       const conceptHtml = lesson.new_concept ? `<span class="task-concept">${esc(lesson.new_concept)}</span>` : "";
       $("lessonTitle").innerHTML = `${esc(lesson.day)} · ${esc(lesson.title)}${conceptHtml}`;
@@ -1927,13 +2300,28 @@
       $("lessonTip").textContent = lesson.tips;
       $("lessonCheatsheet").textContent = lesson.cheatsheet || "";
       $("cheatsheetBox").open = false;
-      $("codeEditor").value = lesson.starter_code;
-      $("stdinBox").value = lesson.default_stdin || "";
+
+      let restoredDraft = false;
+      let codeVal = lesson.starter_code;
+      let stdinVal = lesson.default_stdin || "";
+      try {
+        const savedCode = localStorage.getItem(`pystep_draft_v1:${lesson.id}`);
+        const savedStdin = localStorage.getItem(`pystep_stdin_v1:${lesson.id}`);
+        if (savedCode !== null && savedCode !== lesson.starter_code) {
+          codeVal = savedCode;
+          restoredDraft = true;
+        }
+        if (savedStdin !== null) stdinVal = savedStdin;
+      } catch (_) {}
+
+      $("codeEditor").value = codeVal;
+      $("stdinBox").value = stdinVal;
+      $("syncStatus").textContent = restoredDraft ? "已恢复上次草稿" : "";
       state.lastRun = null;
       renderSteps();
       runStaticCheckNow();
       $("terminalOut").className = "output-pre";
-      $("terminalOut").textContent = "已载入练习代码。";
+      $("terminalOut").textContent = restoredDraft ? "已恢复上次编辑草稿。" : "已载入练习代码。";
     }
 
     function updateApiUi(cfg) {
@@ -2015,12 +2403,22 @@
     $("formatCodeBtn").addEventListener("click", handleFormatCode);
     $("resetStarterBtn").addEventListener("click", () => {
       if (state.currentLesson) {
+        clearDraftForLesson(state.currentLesson.id);
         $("codeEditor").value = state.currentLesson.starter_code;
+        $("stdinBox").value = state.currentLesson.default_stdin || "";
+        $("syncStatus").textContent = "已重置为起步代码";
+        $("terminalOut").className = "output-pre";
+        $("terminalOut").textContent = "已重置为起步代码。";
+        state.traceLine = null;
         runStaticCheckNow();
       }
     });
 
     $("codeEditor").addEventListener("input", scheduleStaticCheck);
+    $("stdinBox").addEventListener("input", () => {
+      clearTimeout(state.draftTimer);
+      state.draftTimer = setTimeout(saveDraftNow, 250);
+    });
     $("codeEditor").addEventListener("scroll", () => {
       $("editorGutter").scrollTop = $("codeEditor").scrollTop;
     });
@@ -2072,8 +2470,16 @@
     });
 
     $("runBtn").addEventListener("click", handleRunAndCheck);
+    $("traceBtn").addEventListener("click", handleTraceCode);
+    $("compareRefBtn").addEventListener("click", handleCompareReference);
     $("diagnoseBtn").addEventListener("click", handleDiagnose);
     $("quizBtn").addEventListener("click", handleGenerateQuiz);
+    $("clearMistakesBtn").addEventListener("click", async () => {
+      try {
+        const res = await api("/api/progress/clear_mistakes", {});
+        renderProgress(res.progress);
+      } catch (e) { console.error(e); }
+    });
     $("clearStepsBtn").addEventListener("click", () => {
       if (state.currentLesson) {
         state.stepsByLesson[state.currentLesson.id] = [];

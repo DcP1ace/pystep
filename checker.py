@@ -101,6 +101,20 @@ def _translate_syntax_error(err: SyntaxError) -> dict:
     msg = (err.msg or str(err)).lower()
     raw_line = (err.text or "").strip()
 
+    if "maybe you meant '=='" in msg or (
+        ("cannot assign" in msg or "invalid syntax" in msg)
+        and re.match(r"^(?:if|elif|while)\b.*[^=!<>]=(?!=)", raw_line)
+    ):
+        return {
+            "line": line,
+            "col": col,
+            "severity": "error",
+            "code": "ASSIGN_IN_CONDITION",
+            "title": f"第 {line} 行条件判断里把「==」误写成了「=」",
+            "detail": "单个等号 = 表示「把右边存进左边盒子」，判断两边是否相等必须用两个等号 ==。",
+            "hint": f"检查第 {line} 行：{raw_line} —— 把条件里的 = 改成 ==。",
+        }
+
     if "invalid character" in msg:
         title = f"第 {line} 行出现了 Python 不认识的符号"
         detail = "通常是误打了中文括号、中文引号、中文冒号，或者复制代码时带入了特殊符号。"
@@ -231,6 +245,8 @@ def _ast_beginner_checks(tree: ast.AST) -> list[dict]:
                         )
 
     issues.extend(_input_arithmetic_checks(tree))
+    issues.extend(_missing_return_checks(tree))
+    issues.extend(_shadow_builtin_checks(tree))
 
     # 5. 检查明显未定义的变量名（Load 状态且不在已定义集合中）
     seen_undef = set()
@@ -288,6 +304,81 @@ def _input_arithmetic_checks(tree: ast.AST) -> list[dict]:
                     and isinstance(statement.value.func, ast.Name) and statement.value.func.id == "input"
                 ):
                     raw_inputs.update(target.id for target in statement.targets if isinstance(target, ast.Name))
+    return issues
+
+
+RISKY_SHADOW_BUILTINS = frozenset(
+    {"list", "dict", "str", "int", "float", "input", "print", "len", "sum", "range", "open"}
+)
+
+
+def _missing_return_checks(tree: ast.AST) -> list[dict]:
+    """提醒新手：定义了函数并把调用结果赋值给变量或 print，但函数里忘了写 return。"""
+    no_return_funcs: dict[str, int] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef):
+            has_value_return = any(
+                isinstance(sub, ast.Return) and sub.value is not None
+                for sub in ast.walk(node)
+            )
+            if not has_value_return:
+                no_return_funcs[node.name] = node.lineno
+
+    if not no_return_funcs:
+        return []
+
+    used_call_names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.Return)):
+            val = node.value
+            if val is not None:
+                for sub in ast.walk(val):
+                    if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name):
+                        used_call_names.add(sub.func.id)
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "print":
+            for arg in node.args:
+                for sub in ast.walk(arg):
+                    if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name):
+                        used_call_names.add(sub.func.id)
+
+    issues = []
+    for fname, lineno in no_return_funcs.items():
+        if fname in used_call_names:
+            issues.append(
+                {
+                    "line": lineno,
+                    "col": 1,
+                    "severity": "warning",
+                    "code": "MISSING_RETURN",
+                    "title": f"第 {lineno} 行的函数「{fname}」没有写 return，调用结果会变成 None",
+                    "detail": f"你在外面用变量接住了 {fname}(...) 的结果或直接打印了它，但函数体里没有 return 把结果交出来。",
+                    "hint": f"在函数 {fname} 末尾加上 return 结果变量。",
+                }
+            )
+    return issues
+
+
+def _shadow_builtin_checks(tree: ast.AST) -> list[dict]:
+    """提醒新手不要把变量起名成 list / str / dict / input 等内置函数名。"""
+    issues = []
+    seen: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                for sub in ast.walk(target):
+                    if isinstance(sub, ast.Name) and sub.id in RISKY_SHADOW_BUILTINS and sub.id not in seen:
+                        seen.add(sub.id)
+                        issues.append(
+                            {
+                                "line": sub.lineno,
+                                "col": sub.col_offset + 1,
+                                "severity": "warning",
+                                "code": "SHADOW_BUILTIN",
+                                "title": f"第 {sub.lineno} 行用内置名称「{sub.id}」当变量名了",
+                                "detail": f"「{sub.id}」是 Python 自带功能名，覆盖后后面再调用 {sub.id}(...) 会直接报 TypeError。",
+                                "hint": f"把变量名改成更有业务含义的名字（例如 my_{sub.id} 或 items / text）。",
+                            }
+                        )
     return issues
 
 
