@@ -1048,6 +1048,42 @@
       width: 100%;
     }
 
+    /* 快捷键速查表 */
+    .shortcut-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    .shortcut-table tr {
+      border-bottom: 1px solid var(--line);
+    }
+
+    .shortcut-table tr:last-child {
+      border-bottom: none;
+    }
+
+    .shortcut-table td {
+      padding: 9px 4px;
+      color: var(--ink-2);
+    }
+
+    .shortcut-table td:first-child {
+      width: 44%;
+      color: var(--ink);
+    }
+
+    kbd {
+      display: inline-block;
+      padding: 2px 6px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--ink);
+      background: var(--bg-subtle);
+      border: 1px solid var(--line-strong);
+      border-radius: 4px;
+    }
+
     @media (max-width: 960px) {
       .split { grid-template-columns: 1fr; overflow-y: auto; }
       .app { height: auto; min-height: 100vh; overflow: auto; }
@@ -1073,6 +1109,7 @@
         <span class="v-sep"></span>
         <span class="env-meta" id="dockerBadge">检测运行环境...</span>
         <span class="v-sep"></span>
+        <button class="btn-text" id="openShortcutModalBtn" type="button">快捷键</button>
         <button class="btn-outline" id="openApiModalBtn" type="button">
           <span id="apiBtnText">模型设置</span>
         </button>
@@ -1085,7 +1122,10 @@
         <div class="task-bar">
           <div class="task-head">
             <h1 class="task-title" id="lessonTitle">加载中...</h1>
-            <button class="btn-text" id="resetStarterBtn" type="button">重置代码</button>
+            <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+              <button class="btn-outline" id="formatCodeBtn" type="button" title="整理缩进与中文标点 (Shift + Alt + F)">整理排版</button>
+              <button class="btn-text" id="resetStarterBtn" type="button">重置代码</button>
+            </div>
           </div>
           <p class="task-goal" id="lessonGoal"></p>
           <p class="task-tip" id="lessonTip"></p>
@@ -1281,6 +1321,24 @@
       </div>
 
       <div id="roadmapMatrix"></div>
+    </div>
+  </div>
+
+  <!-- 快捷键速查弹窗 -->
+  <div class="backdrop" id="shortcutModal" role="dialog" aria-modal="true" aria-labelledby="shortcutModalTitle">
+    <div class="dialog">
+      <div class="dialog-head">
+        <h2 id="shortcutModalTitle">快捷键速查</h2>
+        <button class="btn-text" id="closeShortcutModalBtn" type="button">关闭</button>
+      </div>
+      <table class="shortcut-table">
+        <tr><td><kbd>Ctrl</kbd> + <kbd>Enter</kbd></td><td>在沙盒中运行当前代码并检查</td></tr>
+        <tr><td><kbd>Shift</kbd> + <kbd>Alt</kbd> + <kbd>F</kbd></td><td>一键整理缩进、Tab 与引号外中文标点</td></tr>
+        <tr><td><kbd>Tab</kbd></td><td>在代码区插入 4 个空格缩进</td></tr>
+        <tr><td><kbd>Shift</kbd> + <kbd>Tab</kbd></td><td>将当前行向左减少 4 格缩进</td></tr>
+        <tr><td><kbd>↑</kbd> / <kbd>↓</kbd></td><td>在「终端测试」输入框翻看历史命令</td></tr>
+        <tr><td><kbd>Esc</kbd></td><td>关闭当前打开的弹窗</td></tr>
+      </table>
     </div>
   </div>
 
@@ -1929,7 +1987,25 @@
       selectLesson(data.lessons[0].id);
     }
 
+    async function handleFormatCode() {
+      const btn = $("formatCodeBtn");
+      btn.disabled = true;
+      try {
+        const res = await api("/api/format", { code: $("codeEditor").value });
+        if (res.changed) {
+          $("codeEditor").value = res.code;
+        }
+        $("syncStatus").textContent = res.summary || "已整理";
+        await runStaticCheckNow();
+      } catch (e) {
+        $("syncStatus").textContent = `整理失败：${e.message}`;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
     $("lessonSelect").addEventListener("change", (e) => selectLesson(e.target.value));
+    $("formatCodeBtn").addEventListener("click", handleFormatCode);
     $("resetStarterBtn").addEventListener("click", () => {
       if (state.currentLesson) {
         $("codeEditor").value = state.currentLesson.starter_code;
@@ -1942,7 +2018,7 @@
       $("editorGutter").scrollTop = $("codeEditor").scrollTop;
     });
     $("codeEditor").addEventListener("keydown", (e) => {
-      if (e.key === "Tab") {
+      if (e.key === "Tab" && !e.shiftKey) {
         e.preventDefault();
         const el = e.target;
         const s = el.selectionStart;
@@ -1950,10 +2026,42 @@
         el.value = el.value.slice(0, s) + "    " + el.value.slice(end);
         el.selectionStart = el.selectionEnd = s + 4;
         scheduleStaticCheck();
+      } else if (e.key === "Tab" && e.shiftKey) {
+        e.preventDefault();
+        const el = e.target;
+        const pos = el.selectionStart;
+        const lineStart = el.value.lastIndexOf("\n", pos - 1) + 1;
+        const linePrefix = el.value.slice(lineStart, lineStart + 4);
+        const removeLen = linePrefix.startsWith("    ")
+          ? 4
+          : linePrefix.startsWith("\t")
+            ? 1
+            : linePrefix.length - linePrefix.trimStart().length;
+        if (removeLen > 0) {
+          el.value = el.value.slice(0, lineStart) + el.value.slice(lineStart + removeLen);
+          const nextPos = Math.max(lineStart, pos - removeLen);
+          el.selectionStart = el.selectionEnd = nextPos;
+          scheduleStaticCheck();
+        }
       } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
         e.preventDefault();
         handleRunAndCheck();
+      } else if (e.shiftKey && e.altKey && (e.key === "F" || e.key === "f")) {
+        e.preventDefault();
+        handleFormatCode();
       }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        ["progressModal", "apiModal", "shortcutModal"].forEach((id) => $(id).classList.remove("open"));
+      }
+    });
+
+    $("openShortcutModalBtn").addEventListener("click", () => $("shortcutModal").classList.add("open"));
+    $("closeShortcutModalBtn").addEventListener("click", () => $("shortcutModal").classList.remove("open"));
+    $("shortcutModal").addEventListener("click", (e) => {
+      if (e.target === $("shortcutModal")) $("shortcutModal").classList.remove("open");
     });
 
     $("runBtn").addEventListener("click", handleRunAndCheck);
