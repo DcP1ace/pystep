@@ -5,11 +5,15 @@ progress.py —— 第 1 周 Day 5（文件读写）+ 第 2 周（JSON 字典）
 """
 
 import json
+import os
+import tempfile
 from datetime import date, timedelta
 from pathlib import Path
+from threading import RLock
 
 BASE_DIR = Path(__file__).resolve().parent
 PROGRESS_FILE = BASE_DIR / ".pycoach_progress.json"
+_PROGRESS_LOCK = RLock()
 
 # 30 天精简标题清单（与 ai-dev-roadmap-30days.md 完整对应）
 ROADMAP_30_DAYS = [
@@ -68,10 +72,9 @@ def _today_str() -> str:
 
 
 def _default_progress() -> dict:
-    # 用户刚才已经亲手完成了 Day 1，默认帮他点亮 Day 1 和今天的打卡！
     return {
-        "completed_days": [1],
-        "checkin_dates": [_today_str()],
+        "completed_days": [],
+        "checkin_dates": [],
         "lessons": {},
         "total_runs": 0,
         "total_quizzes_passed": 0,
@@ -97,17 +100,16 @@ def _calc_streak(checkin_dates: list[str]) -> int:
 
 
 def load_progress() -> dict:
-    data = _default_progress()
-    if PROGRESS_FILE.exists():
-        try:
-            saved = json.loads(PROGRESS_FILE.read_text(encoding="utf-8"))
-            if isinstance(saved, dict):
-                data.update(saved)
-        except Exception:
-            pass
-    else:
-        save_raw_progress(data)
-    return enrich_progress(data)
+    with _PROGRESS_LOCK:
+        data = _default_progress()
+        if PROGRESS_FILE.exists():
+            try:
+                saved = json.loads(PROGRESS_FILE.read_text(encoding="utf-8"))
+                if isinstance(saved, dict):
+                    data.update(saved)
+            except (OSError, ValueError):
+                pass
+        return enrich_progress(data)
 
 
 def save_raw_progress(data: dict) -> None:
@@ -118,7 +120,17 @@ def save_raw_progress(data: dict) -> None:
         "total_runs": int(data.get("total_runs", 0)),
         "total_quizzes_passed": int(data.get("total_quizzes_passed", 0)),
     }
-    PROGRESS_FILE.write_text(json.dumps(clean, ensure_ascii=False, indent=2), encoding="utf-8")
+    with _PROGRESS_LOCK:
+        fd, temp_name = tempfile.mkstemp(dir=PROGRESS_FILE.parent, prefix=".pystep-progress-")
+        temp_path = Path(temp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as file:
+                json.dump(clean, file, ensure_ascii=False, indent=2)
+                file.flush()
+                os.fsync(file.fileno())
+            os.replace(temp_path, PROGRESS_FILE)
+        finally:
+            temp_path.unlink(missing_ok=True)
 
 
 def enrich_progress(raw: dict) -> dict:
@@ -148,63 +160,67 @@ def enrich_progress(raw: dict) -> dict:
 
 
 def record_run(lesson_id: str, passed: bool) -> dict:
-    raw = load_progress()
-    raw["total_runs"] = int(raw.get("total_runs", 0)) + 1
-    today = _today_str()
-    if today not in raw["checkin_dates"]:
-        raw["checkin_dates"].append(today)
+    with _PROGRESS_LOCK:
+        raw = load_progress()
+        raw["total_runs"] = int(raw.get("total_runs", 0)) + 1
+        today = _today_str()
+        if today not in raw["checkin_dates"]:
+            raw["checkin_dates"].append(today)
 
-    lmap = raw.setdefault("lessons", {})
-    entry = lmap.setdefault(lesson_id, {"run_passed": False, "quiz_passed": False})
-    if passed:
-        entry["run_passed"] = True
-        entry["last_passed_at"] = today
+        lmap = raw.setdefault("lessons", {})
+        entry = lmap.setdefault(lesson_id, {"run_passed": False, "quiz_passed": False})
+        if passed:
+            entry["run_passed"] = True
+            entry["last_passed_at"] = today
+            mapped_day = LESSON_TO_DAY.get(lesson_id)
+            if mapped_day and mapped_day not in raw["completed_days"]:
+                raw["completed_days"].append(mapped_day)
+
+        save_raw_progress(raw)
+        return enrich_progress(raw)
+
+
+def record_quiz_pass(lesson_id: str) -> dict:
+    with _PROGRESS_LOCK:
+        raw = load_progress()
+        raw["total_quizzes_passed"] = int(raw.get("total_quizzes_passed", 0)) + 1
+        today = _today_str()
+        if today not in raw["checkin_dates"]:
+            raw["checkin_dates"].append(today)
+
+        lmap = raw.setdefault("lessons", {})
+        entry = lmap.setdefault(lesson_id, {"run_passed": False, "quiz_passed": False})
+        entry["quiz_passed"] = True
+        entry["last_quiz_at"] = today
         mapped_day = LESSON_TO_DAY.get(lesson_id)
         if mapped_day and mapped_day not in raw["completed_days"]:
             raw["completed_days"].append(mapped_day)
 
-    save_raw_progress(raw)
-    return enrich_progress(raw)
-
-
-def record_quiz_pass(lesson_id: str) -> dict:
-    raw = load_progress()
-    raw["total_quizzes_passed"] = int(raw.get("total_quizzes_passed", 0)) + 1
-    today = _today_str()
-    if today not in raw["checkin_dates"]:
-        raw["checkin_dates"].append(today)
-
-    lmap = raw.setdefault("lessons", {})
-    entry = lmap.setdefault(lesson_id, {"run_passed": False, "quiz_passed": False})
-    entry["quiz_passed"] = True
-    entry["last_quiz_at"] = today
-    mapped_day = LESSON_TO_DAY.get(lesson_id)
-    if mapped_day and mapped_day not in raw["completed_days"]:
-        raw["completed_days"].append(mapped_day)
-
-    save_raw_progress(raw)
-    return enrich_progress(raw)
+        save_raw_progress(raw)
+        return enrich_progress(raw)
 
 
 def toggle_day(day: int) -> dict:
-    raw = load_progress()
-    day = int(day)
-    if 1 <= day <= 30:
-        if day in raw["completed_days"]:
-            raw["completed_days"].remove(day)
-        else:
-            raw["completed_days"].append(day)
-            today = _today_str()
-            if today not in raw["checkin_dates"]:
-                raw["checkin_dates"].append(today)
-    save_raw_progress(raw)
-    return enrich_progress(raw)
+    with _PROGRESS_LOCK:
+        raw = load_progress()
+        day = int(day)
+        if 1 <= day <= 30:
+            if day in raw["completed_days"]:
+                raw["completed_days"].remove(day)
+            else:
+                raw["completed_days"].append(day)
+                today = _today_str()
+                if today not in raw["checkin_dates"]:
+                    raw["checkin_dates"].append(today)
+        save_raw_progress(raw)
+        return enrich_progress(raw)
 
 
 def checkin_today() -> dict:
-    raw = load_progress()
-    today = _today_str()
-    if today not in raw["checkin_dates"]:
-        raw["checkin_dates"].append(today)
-    save_raw_progress(raw)
-    return enrich_progress(raw)
+    with _PROGRESS_LOCK:
+        raw = load_progress()
+        today = _today_str()
+        if today not in raw["checkin_dates"]:
+            raw["checkin_dates"].append(today)
+        save_raw_progress(raw)
+        return enrich_progress(raw)

@@ -1176,7 +1176,7 @@
               <button class="btn-outline" id="quizBtn" type="button">巩固题</button>
             </div>
             <label class="chk-inline" style="font-size:12px;color:var(--ink-3);">
-              <input type="checkbox" id="useDockerToggle" checked />
+              <input type="checkbox" id="useDockerToggle" checked disabled />
               Docker 隔离运行
             </label>
           </div>
@@ -1252,7 +1252,7 @@
           <div class="term-toolbar">
             <select id="termModeSelect" aria-label="终端环境">
               <option value="docker">Docker 隔离终端（/work/main.py）</option>
-              <option value="local">本机练习目录（ai-dev-30days）</option>
+              <option value="local" disabled>本机练习目录（需显式启用）</option>
             </select>
             <button class="btn-text" id="clearTermBtn" type="button">清空</button>
           </div>
@@ -1402,6 +1402,8 @@
       termHistory: [],
       termHistIdx: -1,
       dockerAvailable: false,
+      localTerminal: "powershell",
+      sessionToken: "",
     };
 
     const $ = (id) => document.getElementById(id);
@@ -1415,12 +1417,17 @@
     }
 
     async function api(path, payload = null) {
-      const opts = payload
-        ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }
-        : { method: "GET" };
+      const headers = {};
+      if (state.sessionToken) headers["X-PyStep-Session"] = state.sessionToken;
+      const opts = { method: "GET", headers };
+      if (payload !== null) {
+        opts.method = "POST";
+        headers["Content-Type"] = "application/json";
+        opts.body = JSON.stringify(payload);
+      }
       const resp = await fetch(path, opts);
       const data = await resp.json();
-      if (!resp.ok && data.error) throw new Error(data.error);
+      if (!resp.ok) throw new Error(data.error || `请求失败（${resp.status}）`);
       return data;
     }
 
@@ -1807,11 +1814,8 @@
         if (run.ok) {
           outEl.className = "output-pre ok";
           let text = run.stdout || "（程序已结束，无输出）";
-          if (res.criteria.has_criteria && !res.criteria.passed) {
-            const notes = [];
-            if (res.criteria.missing?.length) notes.push(`缺少：${res.criteria.missing.join("、")}`);
-            if (res.criteria.forbidden_found?.length) notes.push(`不应包含：${res.criteria.forbidden_found.join("、")}`);
-            text += `\n\n未通过 — ${notes.join("；")}`;
+          if (!res.passed) {
+            text += `\n\n未通过 — ${res.error_summary}`;
           } else if (res.passed) {
             text += "\n\n通过。";
           }
@@ -1937,7 +1941,7 @@
       state.presets = cfg.presets || state.presets;
       $("apiBtnText").textContent = cfg.has_key ? "模型已配置" : "模型设置";
       $("apiKeyStatusNote").textContent = cfg.has_key
-        ? `当前密钥：${cfg.key_preview}（仅保存于本机）`
+        ? `当前密钥：${cfg.key_preview}。更换供应商或接口地址时需重新填写。`
         : "未配置密钥时默认使用本地规则检查与内置题库。";
       $("providerSelect").value = cfg.provider || "gemini";
       $("baseUrlInput").value = cfg.base_url || "";
@@ -1962,15 +1966,18 @@
 
     async function bootstrap() {
       const data = await api("/api/bootstrap");
+      state.sessionToken = data.session_token;
       state.lessons = data.lessons;
 
       state.dockerAvailable = Boolean(data.docker.available);
+      state.localTerminal = data.local_terminal;
+      $("useDockerToggle").disabled = !data.local_execution;
+      $("termModeSelect").querySelector('[value="local"]').disabled = !data.local_execution;
       if (data.docker.available) {
         $("dockerBadge").textContent = "Docker 隔离";
       } else {
-        $("dockerBadge").textContent = "本地限时";
-        $("useDockerToggle").checked = false;
-        $("termModeSelect").value = "local";
+        $("dockerBadge").textContent = "Docker 未就绪";
+        $("dockerBadge").title = data.docker.message;
       }
       renderTermShortcuts();
 
@@ -2181,18 +2188,18 @@
               { label: "python3 main.py", cmd: "python3 main.py" },
               { label: "ls -la", cmd: "ls -la" },
               { label: "whoami", cmd: "whoami" },
-              { label: "测试断网", cmd: "curl -sS --connect-timeout 2 https://example.com" },
+              { label: "查看网络接口", cmd: 'python3 -c "import socket; print(socket.if_nameindex())"' },
               { label: "测试只读", cmd: "touch /etc/test.txt" },
             ]
           : [
               { label: "python --version", cmd: "python --version" },
-              { label: "ls", cmd: "Get-ChildItem -Name" },
+              { label: "ls", cmd: state.localTerminal === "powershell" ? "Get-ChildItem -Name" : "ls" },
               { label: "day01/hello.py", cmd: "python day01/hello.py" },
             ];
       $("termModeHint").textContent =
         mode === "docker"
           ? "左侧代码自动挂载为 main.py（只读、断网、6s 超时）"
-          : "运行目录固定在本地 ai-dev-30days（6s 超时）";
+           : "在本机练习目录执行，无 Docker 隔离（6s 超时）";
       $("termShortcuts").innerHTML = list
         .map((it) => `<button class="cmd-chip" data-cmd="${esc(it.cmd)}" type="button">${esc(it.label)}</button>`)
         .join("");

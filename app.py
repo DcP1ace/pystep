@@ -6,6 +6,7 @@ app.py —— 本地 Web 服务入口（纯 Python 标准库，零外部依赖�
 
 import json
 import os
+import secrets
 import urllib.parse
 import webbrowser
 from http import HTTPStatus
@@ -24,6 +25,7 @@ WEB_DIR = BASE_DIR / "web"
 PRACTICE_ROOT = (BASE_DIR.parent / "ai-dev-30days").resolve()
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("PYCOACH_PORT", "8765"))
+SESSION_TOKEN = secrets.token_urlsafe(32)
 
 
 def _list_practice_files() -> list[dict]:
@@ -47,9 +49,10 @@ def _safe_practice_path(rel_path: str) -> Path:
 
 def _evaluate_expected(
     stdout: str,
-    expected_substrings: list[str],
+    expected_substrings: list[str] | None = None,
     forbidden_substrings: list[str] | None = None,
 ) -> dict:
+    expected_substrings = expected_substrings or []
     forbidden_substrings = forbidden_substrings or []
     has_criteria = bool(expected_substrings or forbidden_substrings)
     if not has_criteria:
@@ -64,6 +67,49 @@ def _evaluate_expected(
     }
 
 
+def _normalized_stdin(text: str) -> str:
+    text = text.replace("\r\n", "\n")
+    return text + "\n" if text and not text.endswith("\n") else text
+
+
+def _grade_lesson(lesson: dict, code: str, stdin: str, run: dict, use_docker: bool) -> dict:
+    default_case = {
+        "name": "默认用例", "stdin": lesson.get("default_stdin", ""),
+        "expected_substrings": lesson.get("expected_substrings", []),
+        "forbidden_substrings": lesson.get("forbidden_substrings", []),
+    }
+    cases = [default_case, *lesson.get("additional_tests", [])]
+    failed_cases = []
+    criteria = {**_evaluate_expected(""), "failed_cases": failed_cases}
+    if not run["ok"]:
+        return criteria
+
+    for case in cases:
+        expected = case.get("expected_substrings", [])
+        forbidden = case.get("forbidden_substrings", [])
+        if not expected and not forbidden:
+            continue
+        criteria["has_criteria"] = True
+        case_result = run
+        if _normalized_stdin(case["stdin"]) != _normalized_stdin(stdin):
+            case_result = sandbox_runner.run_code(
+                code=code, stdin_text=case["stdin"], prefer_docker=use_docker, timeout_sec=5,
+            )
+        result = _evaluate_expected(case_result["stdout"], expected, forbidden)
+        if not result["passed"] or not case_result["ok"]:
+            criteria["missing"].extend(result["missing"])
+            criteria["forbidden_found"].extend(result["forbidden_found"])
+            reason = ""
+            if not case_result["ok"]:
+                reason = (case_result.get("friendly_error") or {}).get("title") or "运行失败"
+            failed_cases.append({
+                "name": case["name"], "missing": result["missing"],
+                "forbidden_found": result["forbidden_found"], "reason": reason,
+            })
+    criteria["passed"] = not failed_cases
+    return criteria
+
+
 class PyCoachHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         # 保持控制台清爽，只打印关键启动提示
@@ -75,6 +121,8 @@ class PyCoachHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.end_headers()
         self.wfile.write(raw)
 
@@ -87,6 +135,8 @@ class PyCoachHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.end_headers()
         self.wfile.write(raw)
 
@@ -97,11 +147,42 @@ class PyCoachHandler(BaseHTTPRequestHandler):
         if length > 512_000:
             raise ValueError("请求体过大")
         raw = self.rfile.read(length)
-        return json.loads(raw.decode("utf-8"))
+        body = json.loads(raw.decode("utf-8"))
+        if not isinstance(body, dict):
+            raise ValueError("请求体必须是 JSON 对象")
+        return body
+
+    def _authorize_request(self, path: str, *, mutating: bool = False) -> bool:
+        port = self.server.server_address[1]
+        suffix = "" if port == 80 else f":{port}"
+        allowed_hosts = {f"{HOST}{suffix}", f"localhost{suffix}"}
+        hosts = self.headers.get_all("Host", [])
+        if len(hosts) != 1 or hosts[0].lower() not in allowed_hosts:
+            self._send_json({"ok": False, "error": "请求地址不是 PyStep 本地服务"}, HTTPStatus.FORBIDDEN)
+            return False
+
+        if path.startswith("/api/") or mutating:
+            origins = self.headers.get_all("Origin", [])
+            if (origins and origins != [f"http://{hosts[0].lower()}"]) or (
+                self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"
+            ):
+                self._send_json({"ok": False, "error": "只接受来自 PyStep 页面的请求"}, HTTPStatus.FORBIDDEN)
+                return False
+            if mutating or path != "/api/bootstrap":
+                tokens = self.headers.get_all("X-PyStep-Session", [])
+                if len(tokens) != 1 or not secrets.compare_digest(tokens[0].encode(), SESSION_TOKEN.encode()):
+                    self._send_json({"ok": False, "error": "本地会话已失效，请刷新页面"}, HTTPStatus.FORBIDDEN)
+                    return False
+            if mutating and self.headers.get_content_type() != "application/json":
+                self._send_json({"ok": False, "error": "请求必须使用 application/json"}, HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
+                return False
+        return True
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        if not self._authorize_request(path):
+            return
 
         if path in ("/", "/index.html"):
             self._send_file(WEB_DIR / "index.html", "text/html; charset=utf-8")
@@ -111,7 +192,10 @@ class PyCoachHandler(BaseHTTPRequestHandler):
             self._send_json(
                 {
                     "lessons": lessons.LESSONS,
+                    "session_token": SESSION_TOKEN,
                     "docker": sandbox_runner.check_docker_status(),
+                    "local_execution": sandbox_runner.local_execution_enabled(),
+                    "local_terminal": "powershell" if os.name == "nt" else "sh",
                     "ai_config": ai_coach.public_config_view(),
                     "progress": progress.load_progress(),
                     "practice_root": str(PRACTICE_ROOT),
@@ -146,6 +230,8 @@ class PyCoachHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        if not self._authorize_request(path, mutating=True):
+            return
 
         try:
             body = self._read_json_body()
@@ -204,13 +290,10 @@ class PyCoachHandler(BaseHTTPRequestHandler):
                     timeout_sec=5,
                 )
 
-            expected = body.get("expected_substrings")
-            if expected is None:
-                expected = lesson.get("expected_substrings", [])
-            forbidden = body.get("forbidden_substrings")
-            if forbidden is None:
-                forbidden = lesson.get("forbidden_substrings", [])
-            criteria = _evaluate_expected(run_res.get("stdout", ""), expected, forbidden)
+            criteria = (
+                _grade_lesson(lesson, code, stdin_text, run_res, prefer_docker)
+                if static_res["ok"] else _evaluate_expected("")
+            )
             passed = bool(run_res["ok"] and static_res["ok"] and criteria["passed"])
 
             error_summary = ""
@@ -220,16 +303,24 @@ class PyCoachHandler(BaseHTTPRequestHandler):
                 fe = run_res.get("friendly_error") or {}
                 error_summary = fe.get("title") or "运行报错"
             elif not criteria["passed"]:
-                parts = []
-                if criteria["missing"]:
-                    parts.append(f"缺少预期内容：{', '.join(criteria['missing'])}")
-                if criteria["forbidden_found"]:
-                    parts.append(f"出现了不该输出的内容：{', '.join(criteria['forbidden_found'])}")
-                error_summary = "运行没报错，但" + "；".join(parts)
+                messages = []
+                for case in criteria["failed_cases"]:
+                    details = []
+                    if case["reason"]:
+                        details.append(case["reason"])
+                    if case["missing"]:
+                        details.append(f"缺少 {'、'.join(case['missing'])}")
+                    if case["forbidden_found"]:
+                        details.append(f"出现 {'、'.join(case['forbidden_found'])}")
+                    messages.append(f"「{case['name']}」未通过（{'；'.join(details)}）")
+                error_summary = "；".join(messages)
             else:
                 error_summary = "运行通过"
 
-            updated_progress = progress.record_run(lesson_id, passed)
+            updated_progress = (
+                progress.load_progress() if run_res["sandbox_mode"] == "blocked"
+                else progress.record_run(lesson_id, passed)
+            )
 
             self._send_json(
                 {
@@ -350,13 +441,21 @@ class PyCoachHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/config":
-            saved_view = ai_coach.save_config(body)
+            try:
+                saved_view = ai_coach.save_config(body)
+            except ValueError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
             self._send_json({"ok": True, "ai_config": saved_view})
             return
 
         if path == "/api/config/test":
-            if body.get("api_key") or body.get("provider"):
-                ai_coach.save_config(body)
+            try:
+                if body.get("api_key") or body.get("provider"):
+                    ai_coach.save_config(body)
+            except ValueError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
             result = ai_coach.test_connection()
             self._send_json({**result, "ai_config": ai_coach.public_config_view()})
             return
