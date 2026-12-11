@@ -2,6 +2,8 @@ import ast
 import http.client
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -38,7 +40,7 @@ class TestExecutionPolicy(unittest.TestCase):
     def test_docker_unavailable_never_falls_back(self):
         status = {"available": False, "message": "Docker unavailable"}
         with patch.object(sandbox_runner, "check_docker_status", return_value=status), patch.object(
-            sandbox_runner.subprocess, "run"
+            sandbox_runner, "_run_bounded"
         ) as execute, patch.dict(os.environ, {"PYCOACH_ALLOW_LOCAL": "1"}):
             self.assertEqual(sandbox_runner.run_code('print("demo")')["sandbox_mode"], "blocked")
             self.assertEqual(sandbox_runner.trace_code('print("demo")')["sandbox_mode"], "blocked")
@@ -47,16 +49,16 @@ class TestExecutionPolicy(unittest.TestCase):
 
     def test_local_mode_requires_explicit_server_opt_in(self):
         with patch.dict(os.environ, {"PYCOACH_ALLOW_LOCAL": "0"}), patch.object(
-            sandbox_runner.subprocess, "run"
+            sandbox_runner, "_run_bounded"
         ) as execute:
             self.assertEqual(sandbox_runner.run_code('print("demo")', prefer_docker=False)["sandbox_mode"], "blocked")
             self.assertEqual(sandbox_runner.trace_code('print("demo")', prefer_docker=False)["sandbox_mode"], "blocked")
             self.assertEqual(sandbox_runner.run_terminal_command("echo demo", mode="local")["mode"], "blocked")
             execute.assert_not_called()
 
-        result = Mock(returncode=0, stdout=b"demo\n", stderr=b"")
+        result = sandbox_runner._Captured(0, b"demo\n", b"", False, False)
         with patch.dict(os.environ, {"PYCOACH_ALLOW_LOCAL": "1"}), patch.object(
-            sandbox_runner.subprocess, "run", return_value=result
+            sandbox_runner, "_run_bounded", return_value=result
         ) as execute:
             self.assertEqual(sandbox_runner.run_code('print("demo")', prefer_docker=False)["sandbox_mode"], "local")
             self.assertEqual(sandbox_runner.run_terminal_command("echo demo", mode="local")["mode"], "local")
@@ -84,6 +86,70 @@ class TestExecutionPolicy(unittest.TestCase):
         self.assertTrue(loop_tr["ok"])
         self.assertTrue(loop_tr["truncated"])
         self.assertEqual(len(loop_tr["steps"]), 15)
+
+
+class TestReviewFollowups(unittest.TestCase):
+    def test_capture_drains_both_pipes_and_caps_prefixes(self):
+        proc = sandbox_runner._run_bounded(
+            [sys.executable, "-c",
+             "import sys; text=input(); print(text); print('a' * 12000); print('b' * 9000, file=sys.stderr)"],
+            input=b"fixture\n", timeout=5,
+        )
+        self.assertEqual(proc.returncode, 0)
+        self.assertTrue(proc.stdout.startswith(b"fixture"))
+        self.assertEqual(len(proc.stdout), 8000)
+        self.assertEqual(len(proc.stderr), 4000)
+        self.assertTrue(proc.stdout_truncated and proc.stderr_truncated)
+
+    def test_capture_exact_cap_and_timeout(self):
+        proc = sandbox_runner._run_bounded(
+            [sys.executable, "-c", "import sys; sys.stdout.write('abcd')"],
+            input=b"", timeout=5, stdout_limit=4,
+        )
+        self.assertEqual(proc.stdout, b"abcd")
+        self.assertFalse(proc.stdout_truncated)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            sandbox_runner._run_bounded(
+                [sys.executable, "-c", "import time; time.sleep(2)"], input=b"", timeout=0.15,
+            )
+
+    def test_trace_schema_accepts_number_but_not_text_or_bool(self):
+        step = {"step": 1, "line": 3, "code": "pass", "event": "line", "func": "<module>",
+                "locals": {"n": {"value": "1", "type": "int", "changed": True}},
+                "stdout": "", "stdout_delta": ""}
+        document = {"ok": True, "steps": [step], "truncated": False, "stdout": "",
+                    "error": None, "error_line": None, "output_truncated": False}
+        def envelope():
+            return (sandbox_runner._TRACE_MARKER + json.dumps(document) + "\n").encode()
+        self.assertEqual(sandbox_runner._decode_trace(envelope(), max_steps=10)["steps"][0]["line"], 3)
+        for value in ("3", True, 0, -1):
+            with self.subTest(value=value):
+                step["line"] = value
+                with self.assertRaises(ValueError):
+                    sandbox_runner._decode_trace(envelope(), max_steps=10)
+
+    def test_trace_uses_actual_exception_line_and_keeps_limited_stdout(self):
+        with patch.dict(os.environ, {"PYCOACH_ALLOW_LOCAL": "1"}):
+            result = sandbox_runner.trace_code(
+                'a = 1\nb = 0\nprint(a / b)\n', prefer_docker=False,
+            )
+            clipped = sandbox_runner.trace_code(
+                'print("a" * 8100)\n', prefer_docker=False,
+            )
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["friendly_error"]["line"], 3)
+        self.assertTrue(clipped["ok"])
+        self.assertTrue(clipped["output_truncated"])
+        self.assertFalse(clipped["truncated"])
+        self.assertEqual(len(clipped["stdout"]), 8000)
+
+    def test_grading_does_not_pass_on_a_partial_stdout_prefix(self):
+        lesson = {"expected_substrings": ["expected"]}
+        result = app._grade_lesson(lesson, "", "", {
+            "ok": True, "stdout": "expected", "stdout_truncated": True,
+        }, False)
+        self.assertFalse(result["passed"])
+        self.assertTrue(result["failed_cases"][0]["reason"])
 
 
 class TestCredentials(TemporaryState):
@@ -301,6 +367,18 @@ class TestHttp(LocalService):
         self.assertFalse(result["passed"])
         self.assertEqual([case["name"] for case in result["criteria"]["failed_cases"]], ["低于目标"])
 
+    def test_reference_diff_keeps_indentation_and_ignores_line_ending_style(self):
+        headers = self.session_headers()
+        ref = lessons.get_lesson_by_id("L01_vars")["reference_code"]
+        for code, identical in ((ref.replace("\n", "\r\n"), True), ("    " + ref, False)):
+            with self.subTest(identical=identical):
+                status, result = self.request("POST", "/api/reference_diff", {
+                    "lesson_id": "L01_vars", "code": code,
+                }, headers)
+                self.assertEqual(status, 200)
+                self.assertIs(result["identical"], identical)
+                self.assertEqual(bool(result["diff_lines"]), not identical)
+
     def test_v020_trace_reference_diff_and_mistakes_http_endpoints(self):
         # All new mutating routes enforce session token
         for path in ("/api/trace", "/api/reference_diff", "/api/progress/clear_mistakes"):
@@ -377,3 +455,18 @@ class TestLiveDocker(LocalService):
         self.assertTrue(tr["trace"]["ok"])
         self.assertEqual(tr["trace"]["stdout"].strip(), "3")
         self.assertGreaterEqual(len(tr["trace"]["steps"]), 5)
+
+
+    def test_all_runner_paths_bound_output_and_report_lines_in_docker(self):
+        code = 'import sys\nprint("a" * 8500)\nprint("b" * 4500, file=sys.stderr)\n'
+        run = sandbox_runner.run_code(code)
+        terminal = sandbox_runner.run_terminal_command("python3 main.py", code=code)
+        trace = sandbox_runner.trace_code(code)
+        for result in (run, terminal, trace):
+            self.assertTrue(result["ok"], result)
+            self.assertTrue(result["output_truncated"])
+            self.assertEqual(len(result["stdout"]), 8000)
+            self.assertEqual(len(result["stderr"]), 4000)
+        failure = sandbox_runner.trace_code('a = 3\nb = 0\nprint(a / b)\n')
+        self.assertFalse(failure["ok"])
+        self.assertEqual(failure["friendly_error"]["line"], 3)
