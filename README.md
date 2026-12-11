@@ -1,6 +1,15 @@
 # PyStep — 本地 Python 代码练习与沙盒测试台
 
+[![CI](https://github.com/DcP1ace/pystep/actions/workflows/ci.yml/badge.svg)](https://github.com/DcP1ace/pystep/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/DcP1ace/pystep.svg)](https://github.com/DcP1ace/pystep/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-black.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](README.md)
+
 纯 Python 标准库编写的本地代码练习工作台，零第三方依赖，包含静态语法预检、12 级零基础练习阶梯、30 天打卡进度条、Docker 隔离终端测试与可选大模型逐步点评。
+
+<p align="center">
+  <img src="assets/workbench-preview.png" alt="PyStep 本地工作台：左侧代码编辑与预检，右侧 Docker 隔离终端测试" width="840" />
+</p>
 
 ## 快速启动
 
@@ -51,6 +60,8 @@ python app.py
 ├── progress.py         # 30 天学习进度持久化
 ├── ai_coach.py         # 多模型接口适配与结构化点评/出题
 ├── web/index.html      # 亮色极简双栏前端工作台
+├── tests/              # 单元测试与可选 Docker 集成测试
+├── assets/             # 工作台预览图与仓库封面图
 ├── .env.example        # 密钥配置示例
 ├── LICENSE             # MIT 开源协议
 └── .gitignore          # 排除本机密钥与进度文件
