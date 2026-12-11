@@ -48,7 +48,7 @@
       overflow: hidden;
     }
 
-    /* 顶部 46px 极简工具栏：无彩色胶囊堆积，纯细线分割 */
+    /* 顶部工具栏 */
     .topbar {
       height: 48px;
       display: flex;
@@ -309,7 +309,7 @@
       user-select: none;
     }
 
-    /* 亮色纸面代码编辑器（整体统一、无突兀深色拼块） */
+    /* 编辑器基础尺寸 */
     .editor-wrap {
       display: flex;
       flex: 1;
@@ -1227,13 +1227,140 @@
       .app { height: auto; min-height: 100vh; overflow: auto; }
       .col-left { border-right: none; border-bottom: 1px solid var(--line); }
     }
+    /* PyStep workspace. Keep the local app self-contained for offline use. */
+    :root {
+      --ink:#191d35; --ink-2:#414865; --ink-3:#626a82; --line:#e2e5ef;
+      --bg-subtle:#f6f7fc; --focus:#5944d8; --ok-bg:#eaf9f3; --ok:#107257;
+      --font-sans:Inter,system-ui,"PingFang SC","Microsoft YaHei UI",sans-serif;
+    }
+    body {background:#f1f3f9}
+    .app {height:100dvh;min-height:790px;max-width:2020px;margin:auto}
+    .topbar {height:72px;padding:0 26px;gap:20px}
+    .app-name {display:flex;align-items:center;gap:9px;font-size:23px;font-weight:820;letter-spacing:-1.1px}
+    .app-name svg {width:35px;height:35px}
+    .topbar-left,.topbar-right {gap:16px}
+    .topbar button,.topbar select {font-size:13px}
+    .topbar .progress-btn {padding:7px 12px;border-radius:10px;background:#f5f3ff;color:#5544c8;gap:10px}
+    .bar-track {width:76px;background:#dad7f7}
+    .bar-fill {background:var(--focus)}
+    .env-meta,.chk-inline {white-space:nowrap}
+    .btn-outline,select,input[type="text"],input[type="password"],.stdin-area {border-radius:8px}
+    .btn-outline,.btn-solid {padding:7px 14px;font-weight:550}
+    .btn-solid,.btn-solid:hover:not(:disabled) {background:var(--focus);border-color:var(--focus);border-radius:8px;color:white}
+    .btn-solid:hover:not(:disabled) {background:#4431ba}
+    .btn-text:hover,.btn-outline:hover:not(:disabled) {color:var(--focus)}
+    #lessonSelect {padding:8px 26px 8px 12px;border-color:var(--line);max-width:min(29vw,360px);background:#f8f9fc}
+    .split {grid-template-columns:minmax(0,1.52fr) minmax(424px,1fr);gap:18px;padding:18px 22px 22px}
+    .col-left,.col-right {border:1px solid var(--line);border-radius:17px;overflow:auto;min-width:0;box-shadow:0 4px 16px #24236005}
+    .col-left>* {flex-shrink:0}
+    .task-bar {padding:19px 22px 16px;background:white}
+    .task-head {align-items:center;margin-bottom:9px}
+    .task-title {font-size:21px;line-height:1.35;letter-spacing:-.5px}
+    .task-concept {display:inline-block;vertical-align:middle;margin-left:10px;background:#eeebff;color:#5c44ce;padding:3px 8px;border-radius:6px;letter-spacing:0;font-weight:550}
+    .task-goal,.task-tip {line-height:1.7;font-size:14px}
+    .task-tip {font-size:13px;margin-top:5px}
+    .task-tip:not(:empty)::before {content:"提示";color:#5c44ce;margin-right:7px;font-weight:650}
+    .hint-strip {margin-top:10px;flex-wrap:wrap;gap:12px}
+    details.cheatsheet summary,.hint-strip button {color:#5748cf;font-weight:550;text-decoration:none}
+    details.cheatsheet {max-width:100%}
+    details.cheatsheet[open] {width:100%}
+    details.cheatsheet pre {white-space:pre-wrap;overflow-wrap:anywhere}
+    .sync-bar {flex-wrap:wrap;gap:7px;padding:8px 20px;background:#fafbfe}
+    .sync-left {flex-wrap:wrap;gap:10px}
+    .sync-left select {max-width:200px}
+    .editor-top {display:flex;align-items:center;gap:12px;background:#22263d;color:#aeb6d5;padding:0 18px;min-height:43px;font:12px var(--font-mono);border-bottom:1px solid #343953}
+    .editor-top strong {color:#f4f5ff;height:43px;display:flex;align-items:center;gap:8px;border-bottom:2px solid #9f90ff;font-weight:500}
+    .editor-top svg {width:17px;height:17px}
+    .editor-top .btn-outline,.editor-top .btn-text {font:12px var(--font-sans);padding:5px 7px;color:#dce1fc;background:transparent;border-color:transparent}
+    .editor-top button:hover:not(:disabled) {background:#3a415f;color:white}
+    .editor-top .format {margin-left:auto}
+    .editor-wrap {min-height:257px;position:relative;background:#191d31;color-scheme:dark}
+    .gutter,.editor,.source-colors {font:14px/24px var(--font-mono);font-variant-ligatures:none;tab-size:4}
+    .gutter {color:#808baa;background:#191d31;border:0;min-width:48px}
+    .editor {color:#e4ecff;caret-color:white;position:relative;min-width:0;padding-inline:12px}
+    .editor-wrap:focus-within {box-shadow:inset 0 0 0 2px #8271fa}
+    .editor::selection {background:#7567c883}
+    .source-colors {position:absolute;top:0;bottom:0;left:48px;right:0;margin:0;padding:14px 12px;pointer-events:none;overflow:hidden;color:#e4ecff;white-space:pre}
+    .source-colors .note {color:#97a6cc}
+    .source-colors .quoted {color:#9fe7c7}
+    .source-colors .word {color:#c1afff}
+    .source-colors .number {color:#ffbd8a}
+    @media (forced-colors:none) and (min-width:961px) {
+      .editor-wrap.colored .editor {color:transparent}
+    }
+    @media (forced-colors:active),(max-width:960px) { .source-colors {display:none} }
+    .run-dock {padding:12px 20px;gap:12px}
+    .stdin-area {min-height:34px;height:34px;line-height:22px;background:#f9fafc}
+    .dock-actions,.btn-row {flex-wrap:wrap;gap:8px}
+    #runBtn {padding-inline:23px;box-shadow:0 3px 9px #5542dc2e}
+    #runBtn:before {display:inline-block;content:"";border:5px solid transparent;border-left:8px solid currentColor;margin-right:5px}
+    .output-pane {height:110px;background:#fafbfe;padding:13px 20px}
+    .output-meta {font-weight:600;color:var(--ink-2);margin-bottom:10px}
+    .output-pre {color:#5d657f}
+    .tabs {height:55px;gap:17px;overflow:auto;white-space:nowrap;padding-inline:20px}
+    .tab-btn {height:100%;font-size:14px;flex-shrink:0}
+    .tab-btn.active {border-color:var(--focus);color:var(--focus)}
+    .tab-num {background:#f0f1f7;color:#626781;border-radius:6px;padding:2px 5px}
+    .tab-btn.active .tab-num {background:#eceafe;color:var(--focus)}
+    .panel {padding:20px 22px}
+    .block-head {font-size:15px;letter-spacing:0;font-weight:670;margin-bottom:12px}
+    .notice-line,.muted-empty {font-size:13px;line-height:1.8;padding:13px 15px;border-radius:10px}
+    .muted-empty {background:var(--bg-subtle)}
+    .notice-line.ok {border:1px solid #c7eee1}
+    .lesson-map {margin-top:26px;border-top:1px solid var(--line);padding-top:19px}
+    .lesson-map h2 {font-size:16px;margin:0 0 13px;display:flex;justify-content:space-between;align-items:center}
+    .lesson-map small {font-size:12px;font-weight:450;color:var(--ink-3)}
+    .lesson-jump {width:100%;display:flex;align-items:center;text-align:left;gap:12px;border:1px solid transparent;padding:9px 12px;min-height:48px;color:var(--ink-2);background:none;border-radius:10px;font:13px/1.5 var(--font-sans)}
+    .lesson-jump b {background:#eff1f7;border-radius:7px;min-width:29px;line-height:27px;text-align:center;font:600 12px/27px var(--font-mono);color:#636d87}
+    .lesson-jump span {margin-left:auto;flex-shrink:0;font-size:12px}
+    .lesson-jump:hover {background:#f6f7fc}
+    .lesson-jump[aria-current=true] {background:#f1efff;color:var(--focus);border-color:#e2defc;font-weight:620}
+    .lesson-jump[aria-current=true] b {background:var(--focus);color:white}
+    :is(button,summary,select):focus-visible {outline:2px solid var(--focus);outline-offset:2px}
+    @media(max-width:1180px) {
+      .topbar {padding-inline:16px}
+      .topbar-right,.topbar-left {gap:10px}
+      .topbar .v-sep,.topbar .bar-track {display:none}
+      .split {padding:12px;gap:12px}
+      .tabs {gap:12px;padding-inline:14px}
+      .tab-btn {font-size:13px}
+      .task-concept {margin-left:0}
+    }
+    @media(max-width:960px) {
+      .app {height:auto;min-height:100dvh;overflow:visible}
+      .split {grid-template-columns:minmax(0,1fr);overflow:visible}
+      .col-left,.col-right {overflow:visible}
+      .topbar {height:auto;padding:12px 16px;flex-wrap:wrap;gap:10px}
+      .topbar-left,.topbar-right {width:100%;justify-content:space-between}
+      #lessonSelect {flex:1;max-width:65%;min-width:0}
+      .topbar-right {flex-wrap:wrap;padding-block:4px;white-space:nowrap;gap:6px}
+      .topbar-right .env-meta {order:4;width:100%;text-align:left}
+      .topbar-right .progress-btn {gap:6px;padding-inline:8px}
+      .topbar-right button {font-size:12px}
+      .topbar-right>* {flex-shrink:0}
+      .task-bar {padding:16px;border-radius:16px 16px 0 0}
+      .task-title {font-size:18px}
+      .task-concept {display:none}
+      .task-goal,.task-tip {font-size:13px}
+      .sync-bar,.run-dock,.panel,.output-pane {padding:12px}
+      .editor-top {padding:0 12px;gap:4px}
+      .editor-wrap {flex:none;height:320px}
+      .output-pane {border-radius:0 0 16px 16px}
+      .tabs {border-radius:16px 16px 0 0}
+      .tab-btn {min-height:48px}
+      .btn-row button {padding-inline:9px}
+      #runBtn {padding-inline:14px}
+      .panel {flex:auto;min-height:240px;max-height:85dvh}
+      .panel-term.active {min-height:480px}
+      .editor,.stdin-area {font-size:16px}
+    }
   </style>
 </head>
 <body>
   <div class="app">
     <header class="topbar">
       <div class="topbar-left">
-        <span class="app-name">PyStep</span>
+        <span class="app-name"><svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect x="1" y="1" width="34" height="34" rx="10" fill="#5b46da"/><path d="M8 12l7 6-7 6M17 24h10" stroke="white" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/><circle cx="26" cy="10" r="3" fill="#b4ffc7"/></svg>PyStep</span>
         <span class="v-sep"></span>
         <select id="lessonSelect" aria-label="选择练习关卡"></select>
       </div>
@@ -1260,10 +1387,7 @@
         <div class="task-bar">
           <div class="task-head">
             <h1 class="task-title" id="lessonTitle">加载中...</h1>
-            <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
-              <button class="btn-outline" id="formatCodeBtn" type="button" title="整理缩进与中文标点 (Shift + Alt + F)">整理排版</button>
-              <button class="btn-text" id="resetStarterBtn" type="button">重置代码</button>
-            </div>
+
           </div>
           <p class="task-goal" id="lessonGoal"></p>
           <p class="task-tip" id="lessonTip"></p>
@@ -1279,7 +1403,7 @@
         <div class="sync-bar">
           <div class="sync-left">
             <span>本地文件：</span>
-            <select id="localFileSelect">
+            <select id="localFileSelect" aria-label="本地练习文件">
               <option value="">网页内编辑</option>
             </select>
             <button class="btn-text" id="loadFileBtn" type="button">读取</button>
@@ -1292,10 +1416,18 @@
           <span id="syncStatus"></span>
         </div>
 
+        <div class="editor-top">
+          <strong><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M9 2 5 2 2 10l3 2 7-6z" fill="#70b6ff"/><path d="M11 18h4l3-8-3-2-7 6z" fill="#ffda76"/><path d="M12 3 8 17" stroke="white" stroke-width="1.7"/></svg>main.py</strong> Python
+            <div class="format" style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+              <button class="btn-outline" id="formatCodeBtn" type="button" title="整理缩进与中文标点 (Shift + Alt + F)">整理排版</button>
+              <button class="btn-text" id="resetStarterBtn" type="button">重置代码</button>
+            </div>
+        </div>
         <div class="editor-wrap">
+          <pre id="sourceColors" class="source-colors" aria-hidden="true" hidden></pre>
           <div class="gutter" id="editorGutter" aria-hidden="true"></div>
           <textarea
-            id="codeEditor"
+            id="codeEditor" aria-label="Python 代码编辑器" wrap="off"
             class="editor"
             spellcheck="false"
             autocomplete="off"
@@ -1336,19 +1468,19 @@
       <!-- 右侧：检查 / 步骤 / 巩固题 -->
       <section class="col-right">
         <nav class="tabs" role="tablist">
-          <button class="tab-btn active" data-tab="coach" type="button" aria-selected="true">
+          <button role="tab" class="tab-btn active" data-tab="coach" type="button" aria-selected="true">
             代码检查 <span class="tab-num" id="issueCount">0</span>
           </button>
-          <button class="tab-btn" data-tab="trace" type="button" aria-selected="false">
+          <button role="tab" class="tab-btn" data-tab="trace" type="button" aria-selected="false">
             变量追踪 <span class="tab-num" id="traceCount">0</span>
           </button>
-          <button class="tab-btn" data-tab="steps" type="button" aria-selected="false">
+          <button role="tab" class="tab-btn" data-tab="steps" type="button" aria-selected="false">
             修改步骤 <span class="tab-num" id="stepCount">0</span>
           </button>
-          <button class="tab-btn" data-tab="quiz" type="button" aria-selected="false">
+          <button role="tab" class="tab-btn" data-tab="quiz" type="button" aria-selected="false">
             巩固练习
           </button>
-          <button class="tab-btn" data-tab="terminal" type="button" aria-selected="false">
+          <button role="tab" class="tab-btn" data-tab="terminal" type="button" aria-selected="false">
             终端测试
           </button>
         </nav>
@@ -1371,6 +1503,10 @@
               <div class="muted-empty">运行代码后可查看定位；点击「逐步检查」按修改历史分析问题。</div>
             </div>
           </div>
+          <section class="lesson-map" aria-label="关卡目录">
+            <h2>练习路线 <small id="courseCount"></small></h2>
+            <div id="lessonMap"></div>
+          </section>
         </div>
 
         <div class="panel" id="tab-trace">
@@ -1632,6 +1768,7 @@
         })
         .join("");
       if (currentVal) sel.value = currentVal;
+      renderLessonMap();
     }
 
     function renderProgress(prog) {
@@ -1719,7 +1856,71 @@
       renderLessonOptions();
     }
 
+    function renderLessonMap() {
+      const completed = state.progress?.lessons || {};
+      const list = $("lessonMap");
+      const buttons = state.lessons.map((lesson, i) => {
+        const current = state.currentLesson?.id === lesson.id;
+        const item = completed[lesson.id];
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "lesson-jump";
+        row.setAttribute("aria-current", String(current));
+        const number = document.createElement("b");
+        number.textContent = lesson.id === "free_lab" ? "</>" : String(i + 1).padStart(2, "0");
+        const status = document.createElement("span");
+        status.textContent = current ? "练习中" : item?.quiz_passed ? "已巩固" : item?.run_passed ? "已通过" : "›";
+        row.append(number, lesson.title, status);
+        row.onclick = () => {
+          selectLesson(lesson.id);
+          if (matchMedia("(max-width:960px)").matches) $("lessonTitle").scrollIntoView({block:"start"});
+          $("codeEditor").focus({preventScroll:true});
+        };
+        return row;
+      });
+      list.replaceChildren(...buttons);
+      $("courseCount").textContent = (state.progress?.lessons_passed || 0) + " / " +
+        state.lessons.filter(l => l.id !== "free_lab").length + " 已通过";
+    }
+
+    // Presentation only. Keep the original textarea as the sole editable value.
+    function syncColors() {
+      const source = $("codeEditor");
+      const layer = $("sourceColors");
+      layer.style.width = source.clientWidth + "px";
+      layer.style.height = source.clientHeight + "px";
+      layer.scrollTop = source.scrollTop;
+      layer.scrollLeft = source.scrollLeft;
+    }
+    function paintCode() {
+      const editor = $("codeEditor");
+      const code = editor.value;
+      const layer = $("sourceColors");
+      const enabled = code.length < 40000 && !matchMedia("(max-width:960px), (forced-colors:active)").matches;
+      editor.parentNode.classList.toggle("colored", enabled);
+      layer.hidden = !enabled;
+      if (!enabled) return;
+      const pattern = /#[^\n]*|"(?:\\[^\n]|[^"\\\n])*"|'(?:\\[^\n]|[^'\\\n])*'|\b(?:def|if|elif|else|for|while|from|import|as|in|or|not|and|return|True|False|None|class|try|except|raise|print|input|int|float|str|len|range|list|dict|with)\b|\b\d+(?:\.\d+)?\b/g;
+      let cursor = 0;
+      const fragment = document.createDocumentFragment();
+      for (const match of code.matchAll(pattern)) {
+        const token = match[0];
+        const el = document.createElement("span");
+        el.className = token[0] === "#" ? "note" : /^['"]/.test(token) ? "quoted" : /^\d/.test(token) ? "number" : "word";
+        el.textContent = token;
+        fragment.append(code.slice(cursor,match.index),el);
+        cursor = match.index + token.length;
+      }
+      fragment.append(code.slice(cursor) + "\n");
+      layer.replaceChildren(fragment);
+      syncColors();
+    }
+    $("codeEditor").addEventListener("scroll", syncColors);
+    window.addEventListener("resize", paintCode);
+    if ("ResizeObserver" in window) new ResizeObserver(paintCode).observe($("codeEditor"));
+
     function renderGutter() {
+      paintCode();
       const lines = Math.max($("codeEditor").value.split("\n").length, 1);
       const sevMap = {};
       for (const item of state.lastStatic?.issues || []) {
@@ -2364,6 +2565,7 @@
       clearTimeout(state.checkTimer);
       state.lessonEpoch++;
       state.currentLesson = lesson;
+      renderLessonMap();
       for (const [id, label] of [
         ["runBtn", "运行"], ["diagnoseBtn", "逐步检查"], ["quizBtn", "巩固题"], ["traceBtn", "单步追踪"],
       ]) {
