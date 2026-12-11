@@ -97,12 +97,14 @@ def _grade_lesson(lesson: dict, code: str, stdin: str, run: dict, use_docker: bo
                 code=code, stdin_text=case["stdin"], prefer_docker=use_docker, timeout_sec=5,
             )
         result = _evaluate_expected(case_result["stdout"], expected, forbidden)
-        if not result["passed"] or not case_result["ok"]:
+        if not result["passed"] or not case_result["ok"] or case_result.get("stdout_truncated"):
             criteria["missing"].extend(result["missing"])
             criteria["forbidden_found"].extend(result["forbidden_found"])
             reason = ""
             if not case_result["ok"]:
                 reason = (case_result.get("friendly_error") or {}).get("title") or "运行失败"
+            elif case_result.get("stdout_truncated"):
+                reason = "输出超过上限，无法完整判题"
             failed_cases.append({
                 "name": case["name"], "missing": result["missing"],
                 "forbidden_found": result["forbidden_found"], "reason": reason,
@@ -395,12 +397,14 @@ class PyCoachHandler(BaseHTTPRequestHandler):
                 code=code, stdin_text=test_stdin, prefer_docker=prefer_docker, timeout_sec=5
             )
             criteria = _evaluate_expected(run_res.get("stdout", ""), expected, forbidden)
-            passed = bool(run_res["ok"] and criteria["passed"])
+            passed = bool(run_res["ok"] and criteria["passed"] and not run_res.get("stdout_truncated"))
             if passed:
                 feedback = "通过。输出结果符合要求。"
             elif not run_res["ok"]:
                 fe = run_res.get("friendly_error") or {}
                 feedback = f"{fe.get('title', '运行出错')}：{fe.get('hint', '')}"
+            elif run_res.get("stdout_truncated"):
+                feedback = "输出超过上限，无法完整判题。"
             else:
                 parts = []
                 if criteria["missing"]:
@@ -482,7 +486,7 @@ class PyCoachHandler(BaseHTTPRequestHandler):
                     n=2,
                 )
             )
-            identical = code.replace("\r\n", "\n").strip() == ref.replace("\r\n", "\n").strip()
+            identical = user_lines == ref_lines
             self._send_json(
                 {
                     "ok": True,

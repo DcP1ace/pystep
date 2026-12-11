@@ -8,13 +8,98 @@ import json
 import os
 import re
 import subprocess
+import threading
 import sys
 import tempfile
 import time
 import uuid
 from pathlib import Path
+from typing import NamedTuple
 
 DEFAULT_DOCKER_IMAGE = os.environ.get("PYCOACH_DOCKER_IMAGE", "python:3.12-slim")
+
+
+_STDOUT_BYTES = 8000
+_STDERR_BYTES = 4000
+_TRACE_BYTES = 12 * 1024 * 1024
+
+
+class _Captured(NamedTuple):
+    returncode: int
+    stdout: bytes
+    stderr: bytes
+    stdout_truncated: bool
+    stderr_truncated: bool
+
+
+def _run_bounded(cmd, *, input, timeout, env=None, cwd=None, stdout_limit=_STDOUT_BYTES):
+    """Drain both pipes concurrently, but retain only bounded prefixes."""
+    deadline = time.monotonic() + timeout
+    proc = subprocess.Popen(
+        cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        env=env, cwd=cwd, bufsize=0,
+    )
+    chunks = [bytearray(), bytearray()]
+    clipped = [False, False]
+    read_errors = [None, None]
+
+    def drain(pipe, index, limit):
+        try:
+            with pipe:
+                while chunk := pipe.read(16384):
+                    keep = min(len(chunk), limit - len(chunks[index]))
+                    chunks[index].extend(chunk[:keep])
+                    clipped[index] |= keep < len(chunk)
+        except OSError as exc:
+            read_errors[index] = exc
+
+    def feed():
+        try:
+            with proc.stdin as pipe:
+                remaining = memoryview(input)
+                while remaining:
+                    count = pipe.write(remaining)
+                    if not count:
+                        break
+                    remaining = remaining[count:]
+        except OSError:
+            # Student programs may close stdin without consuming all inputs.
+            pass
+
+    threads = [
+        threading.Thread(target=drain, args=(proc.stdout, 0, stdout_limit), daemon=True),
+        threading.Thread(target=drain, args=(proc.stderr, 1, _STDERR_BYTES), daemon=True),
+        threading.Thread(target=feed, daemon=True),
+    ]
+    try:
+        for thread in threads:
+            thread.start()
+        proc.wait(timeout=max(0, deadline - time.monotonic()))
+        for thread in threads:
+            thread.join(timeout=max(0, deadline - time.monotonic()))
+            if thread.is_alive():
+                raise subprocess.TimeoutExpired(cmd, timeout)
+        for error in read_errors:
+            if error is not None:
+                raise error
+        return _Captured(proc.returncode, bytes(chunks[0]), bytes(chunks[1]), *clipped)
+    finally:
+        if proc.poll() is None:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+            proc.wait(timeout=2)
+
+
+def _remove_container(name):
+    try:
+        subprocess.run(
+            ["docker", "rm", "-f", name], stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def local_execution_enabled() -> bool:
@@ -52,7 +137,7 @@ def _blocked_execution(message: str) -> dict:
     }
 
 
-def translate_runtime_error(stderr_text: str) -> dict | None:
+def translate_runtime_error(stderr_text: str, *, error_line: int | None = None) -> dict | None:
     """把 Python 运行时报错（Traceback）翻译成新手一眼看懂的中文指引。"""
     if not stderr_text.strip():
         return None
@@ -62,7 +147,7 @@ def translate_runtime_error(stderr_text: str) -> dict | None:
 
     # 提取最后一次出现在 main.py 中的行号
     line_matches = re.findall(r'main\.py", line (\d+)', stderr_text)
-    line_no = int(line_matches[-1]) if line_matches else 1
+    line_no = error_line if error_line is not None else (int(line_matches[-1]) if line_matches else 1)
 
     if "EOFError" in last_line:
         return {
@@ -223,22 +308,23 @@ def run_code(
             runtime_label = "本地限时运行（5s 超时）"
 
         try:
-            proc = subprocess.run(
+            proc = _run_bounded(
                 cmd,
                 input=normalized_stdin.encode("utf-8"),
-                capture_output=True,
                 timeout=timeout_sec,
                 env=env,
             )
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             stdout = proc.stdout.decode("utf-8", errors="replace")[:8000]
             stderr = proc.stderr.decode("utf-8", errors="replace")[:4000]
-            friendly = translate_runtime_error(stderr) if proc.returncode != 0 else None
+            friendly = translate_runtime_error(stderr) if proc.returncode != 0 and not proc.stderr_truncated else None
             return {
                 "ok": proc.returncode == 0,
                 "exit_code": proc.returncode,
                 "stdout": stdout,
                 "stderr": stderr,
+                "output_truncated": proc.stdout_truncated or proc.stderr_truncated,
+                "stdout_truncated": proc.stdout_truncated,
                 "timed_out": False,
                 "elapsed_ms": elapsed_ms,
                 "sandbox_mode": "docker" if use_docker else "local",
@@ -247,11 +333,7 @@ def run_code(
             }
         except subprocess.TimeoutExpired:
             if use_docker:
-                subprocess.run(
-                    ["docker", "rm", "-f", container_name],
-                    capture_output=True,
-                    timeout=5,
-                )
+                _remove_container(container_name)
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             return {
                 "ok": False,
@@ -394,10 +476,9 @@ def run_terminal_command(
             actual_mode = "local"
 
         try:
-            proc = subprocess.run(
+            proc = _run_bounded(
                 exec_cmd,
                 input=normalized_stdin.encode("utf-8"),
-                capture_output=True,
                 timeout=timeout_sec,
                 cwd=cwd,
                 env=env,
@@ -407,7 +488,8 @@ def run_terminal_command(
                 "ok": proc.returncode == 0,
                 "exit_code": proc.returncode,
                 "stdout": proc.stdout.decode("utf-8", errors="replace")[:8000],
-                "stderr": proc.stderr.decode("utf-8", errors="replace")[:4000],
+                "stderr": proc.stderr.decode("utf-8", errors="replace"),
+                "output_truncated": proc.stdout_truncated or proc.stderr_truncated,
                 "elapsed_ms": elapsed_ms,
                 "mode": actual_mode,
                 "cwd_label": cwd_label,
@@ -415,7 +497,7 @@ def run_terminal_command(
             }
         except subprocess.TimeoutExpired:
             if use_docker:
-                subprocess.run(["docker", "rm", "-f", container_name], capture_output=True, timeout=5)
+                _remove_container(container_name)
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             return {
                 "ok": False,
@@ -457,7 +539,17 @@ with open(TARGET, "r", encoding="utf-8") as fh:
     source = fh.read()
 source_lines = source.splitlines()
 
-buf = io.StringIO()
+class _BoundedStdout(io.StringIO):
+    truncated = False
+
+    def write(self, text):
+        room = max(0, 8000 - self.tell())
+        self.truncated |= len(text) > room
+        super().write(text[:room])
+        return len(text)
+
+
+buf = _BoundedStdout()
 orig_stdout = sys.stdout
 sys.stdout = buf
 
@@ -493,7 +585,7 @@ def _snapshot_locals(frame):
             continue
         if isinstance(v, types.ModuleType):
             continue
-        out[str(k)] = {"value": _safe_repr(v), "type": type(v).__name__}
+        out[str(k)[:160]] = {"value": _safe_repr(v), "type": type(v).__name__[:160]}
         count += 1
         if count >= 24:
             break
@@ -510,8 +602,8 @@ def _trace(frame, event, arg):
         truncated = True
         raise _StepLimit()
 
-    lineno = frame.f_lineno
-    func_name = frame.f_code.co_name
+    lineno = max(1, frame.f_lineno)
+    func_name = frame.f_code.co_name[:160]
     scope_key = (func_name, id(frame))
     snap = _snapshot_locals(frame)
     prev = prev_locals_by_scope.get(scope_key, {})
@@ -529,7 +621,7 @@ def _trace(frame, event, arg):
     entry = {
         "step": len(steps) + 1,
         "line": lineno,
-        "code": code_line,
+        "code": code_line[:2000],
         "event": event,
         "func": func_name,
         "locals": enriched,
@@ -539,12 +631,13 @@ def _trace(frame, event, arg):
     if event == "return" and func_name != "<module>":
         entry["return_value"] = _safe_repr(arg)
     if event == "exception" and isinstance(arg, tuple) and len(arg) >= 2:
-        entry["error"] = f"{arg[0].__name__}: {arg[1]}"
+        entry["error"] = f"{arg[0].__name__}: {arg[1]}"[:2000]
     steps.append(entry)
     return _trace
 
 
 error_info = None
+error_line = None
 try:
     compiled = compile(source, TARGET, "exec")
     ns = {"__name__": "__main__", "__file__": TARGET}
@@ -556,7 +649,15 @@ try:
 except _StepLimit:
     pass
 except BaseException as exc:
-    error_info = f"{type(exc).__name__}: {exc}"
+    error_info = f"{type(exc).__name__}: {exc}"[:4000]
+    if isinstance(exc, SyntaxError) and exc.filename == TARGET:
+        error_line = exc.lineno or None
+    else:
+        traceback = exc.__traceback__
+        while traceback is not None:
+            if traceback.tb_frame.f_code.co_filename == TARGET:
+                error_line = traceback.tb_lineno
+            traceback = traceback.tb_next
 finally:
     sys.settrace(None)
     sys.stdout = orig_stdout
@@ -567,10 +668,68 @@ payload = {
     "truncated": truncated,
     "stdout": buf.getvalue()[:8000],
     "error": error_info,
+    "error_line": error_line,
+    "output_truncated": buf.truncated,
 }
 orig_stdout.write("\n" + MARKER + json.dumps(payload, ensure_ascii=False) + "\n")
 orig_stdout.flush()
 '''
+
+
+def _decode_trace(raw: bytes, *, max_steps: int) -> dict:
+    """Accept a bounded, typed trace protocol; never expose a partial payload."""
+    prefix = _TRACE_MARKER.encode("ascii")
+    line = raw.rstrip(b"\r\n").rsplit(b"\n", 1)[-1]
+    if not line.startswith(prefix):
+        raise ValueError("missing trace record")
+    payload = json.loads(line[len(prefix):].decode("utf-8"))
+
+    def string(value, limit):
+        return isinstance(value, str) and len(value) <= limit
+
+    def integer(value):
+        return type(value) is int and 1 <= value <= 2**31 - 1
+
+    if not isinstance(payload, dict):
+        raise ValueError("invalid trace envelope")
+    steps = payload.get("steps")
+    error = payload.get("error")
+    error_line = payload.get("error_line")
+    if (
+        not all(type(payload.get(key)) is bool for key in ("ok", "truncated", "output_truncated"))
+        or not string(payload.get("stdout"), 8000)
+        or (error is not None and not string(error, 4000))
+        or (error_line is not None and not integer(error_line))
+        or payload["ok"] != (error is None)
+        or (error is None and error_line is not None)
+        or not isinstance(steps, list)
+        or len(steps) > max_steps
+    ):
+        raise ValueError("invalid trace envelope")
+    for index, step in enumerate(steps, 1):
+        if (
+            not isinstance(step, dict)
+            or not integer(step.get("step")) or step["step"] != index
+            or not integer(step.get("line"))
+            or step.get("event") not in ("line", "return", "exception")
+            or not all(string(step.get(k), n) for k, n in (
+                ("code", 2000), ("func", 160), ("stdout", 4000), ("stdout_delta", 1000)
+            ))
+            or ("return_value" in step and not string(step["return_value"], 120))
+            or ("error" in step and not string(step["error"], 2000))
+        ):
+            raise ValueError("invalid trace step")
+        names = step.get("locals")
+        if not isinstance(names, dict) or len(names) > 24:
+            raise ValueError("invalid trace locals")
+        for name, detail in names.items():
+            if (
+                not string(name, 160) or not isinstance(detail, dict)
+                or not string(detail.get("value"), 120) or not string(detail.get("type"), 160)
+                or type(detail.get("changed")) is not bool
+            ):
+                raise ValueError("invalid trace variable")
+    return payload
 
 
 def trace_code(
@@ -680,38 +839,46 @@ def trace_code(
             runtime_label = "本机单步追踪（5s 超时）"
 
         try:
-            proc = subprocess.run(
+            proc = _run_bounded(
                 cmd,
                 input=normalized_stdin.encode("utf-8"),
-                capture_output=True,
                 timeout=timeout_sec,
                 env=env,
+                stdout_limit=_TRACE_BYTES,
             )
             elapsed_ms = int((time.perf_counter() - started) * 1000)
-            raw_out = proc.stdout.decode("utf-8", errors="replace")
-            raw_err = proc.stderr.decode("utf-8", errors="replace")[:4000]
-            marker_pos = raw_out.rfind(_TRACE_MARKER)
-            if marker_pos == -1:
-                friendly = translate_runtime_error(raw_err)
+            raw_err = proc.stderr.decode("utf-8", errors="replace")
+            try:
+                if proc.stdout_truncated:
+                    raise ValueError("trace exceeds capture limit")
+                if proc.returncode != 0:
+                    raise ValueError("trace process did not finish")
+                data = _decode_trace(proc.stdout, max_steps=capped_steps)
+            except (ValueError, RecursionError):
+                output_limited = proc.stdout_truncated or proc.stderr_truncated
                 return {
                     "ok": False,
                     "steps": [],
                     "truncated": False,
+                    "output_truncated": output_limited,
                     "stdout": "",
-                    "stderr": raw_err or "单步追踪未返回有效轨迹。",
+                    "stderr": (
+                        "单步追踪输出超过上限，未采用不完整的轨迹。"
+                        if proc.stdout_truncated else raw_err or "单步追踪未返回有效轨迹。"
+                    ),
                     "elapsed_ms": elapsed_ms,
                     "sandbox_mode": "docker" if use_docker else "local",
                     "runtime_label": runtime_label,
-                    "friendly_error": friendly,
+                    "friendly_error": translate_runtime_error(raw_err) if not output_limited else None,
                 }
-            data = json.loads(raw_out[marker_pos + len(_TRACE_MARKER):].strip())
-            err_text = data.get("error") or ""
-            friendly = translate_runtime_error(err_text) if err_text else None
+            err_text = data["error"] or ""
+            friendly = translate_runtime_error(err_text, error_line=data["error_line"]) if err_text else None
             return {
-                "ok": bool(data.get("ok")),
-                "steps": data.get("steps") or [],
-                "truncated": bool(data.get("truncated")),
-                "stdout": data.get("stdout", ""),
+                "ok": data["ok"],
+                "steps": data["steps"],
+                "truncated": data["truncated"],
+                "output_truncated": data["output_truncated"] or proc.stderr_truncated,
+                "stdout": data["stdout"],
                 "stderr": err_text or raw_err,
                 "elapsed_ms": elapsed_ms,
                 "sandbox_mode": "docker" if use_docker else "local",
@@ -720,7 +887,7 @@ def trace_code(
             }
         except subprocess.TimeoutExpired:
             if use_docker:
-                subprocess.run(["docker", "rm", "-f", container_name], capture_output=True, timeout=5)
+                _remove_container(container_name)
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             return {
                 "ok": False,

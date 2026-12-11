@@ -1564,6 +1564,9 @@
       traceData: null,
       traceIndex: 0,
       traceLine: null,
+      lessonEpoch: 0,
+      traceRequest: 0,
+      staticRequest: 0,
       draftTimer: null,
       watchedMtime: 0,
       watchTimer: null,
@@ -1778,8 +1781,14 @@
     }
 
     async function runStaticCheckNow() {
+      const request = ++state.staticRequest;
+      const epoch = state.lessonEpoch;
+      const code = $("codeEditor").value;
       try {
-        renderLiveCheck(await api("/api/check", { code: $("codeEditor").value }));
+        const result = await api("/api/check", { code });
+        if (request === state.staticRequest && epoch === state.lessonEpoch && code === $("codeEditor").value) {
+          renderLiveCheck(result);
+        }
       } catch (e) { console.error(e); }
     }
 
@@ -1791,7 +1800,21 @@
       } catch (_) {}
     }
 
+    function flushDraft() {
+      if (state.draftTimer === null) return;
+      clearTimeout(state.draftTimer);
+      state.draftTimer = null;
+      saveDraftNow();
+    }
+
+    function scheduleDraftSave() {
+      clearTimeout(state.draftTimer);
+      state.draftTimer = setTimeout(flushDraft, 250);
+    }
+
     function clearDraftForLesson(lessonId) {
+      clearTimeout(state.draftTimer);
+      state.draftTimer = null;
       try {
         localStorage.removeItem(`pystep_draft_v1:${lessonId}`);
         localStorage.removeItem(`pystep_stdin_v1:${lessonId}`);
@@ -1803,8 +1826,7 @@
       renderGutter();
       clearTimeout(state.checkTimer);
       state.checkTimer = setTimeout(runStaticCheckNow, 360);
-      clearTimeout(state.draftTimer);
-      state.draftTimer = setTimeout(saveDraftNow, 250);
+      scheduleDraftSave();
     }
 
     function renderSteps() {
@@ -2043,6 +2065,8 @@
           outEl.textContent = `${f}${run.stderr || "运行失败"}`;
         }
 
+        if (run.output_truncated) outEl.textContent += "\n\n输出超过上限，已截断。";
+
         const hhmmss = new Date().toTimeString().slice(0, 8);
         steps.push({
           step_no: steps.length + 1,
@@ -2143,7 +2167,8 @@
       const idx = Math.max(0, Math.min(index, steps.length - 1));
       state.traceIndex = idx;
       const cur = steps[idx];
-      state.traceLine = cur.line;
+      const line = Number.isSafeInteger(cur.line) && cur.line > 0 ? cur.line : null;
+      state.traceLine = line;
       renderGutter();
 
       const evLabel =
@@ -2187,7 +2212,7 @@
 
       $("traceBody").innerHTML = `
         <div class="trace-controls">
-          <span style="font-size:12.5px;color:var(--ink-2);">第 <strong>${idx + 1}</strong> / ${steps.length} 步 · L${cur.line} · ${esc(cur.func)}</span>
+          <span style="font-size:12.5px;color:var(--ink-2);">第 <strong>${idx + 1}</strong> / ${steps.length} 步 · <span id="traceLineLabel"></span> · ${esc(cur.func)}</span>
           <div class="trace-nav">
             <button class="btn-outline" id="traceFirstBtn" type="button" ${idx === 0 ? "disabled" : ""}>首步</button>
             <button class="btn-outline" id="tracePrevBtn" type="button" ${idx === 0 ? "disabled" : ""}>上一步</button>
@@ -2198,16 +2223,19 @@
         <input class="trace-slider" id="traceSlider" type="range" min="0" max="${steps.length - 1}" value="${idx}" />
         <div class="trace-line-card">
           <span class="trace-badge">${esc(evLabel)}</span>
-          <span>L${cur.line}: ${esc(cur.code || "（空行）")}</span>
+          <span id="traceCodeLine"></span>
         </div>
         ${extraLine}
         ${truncNote}
+        ${tr.output_truncated ? '<div class="notice-line warn">输出超过上限，已截断。</div>' : ""}
         <div class="block-head" style="margin-top:4px;"><span>当前变量状态</span></div>
         ${varsHtml}
         <div class="block-head" style="margin-top:8px;"><span>截至本步的输出（stdout）</span></div>
         <pre class="ref-diff-pre">${esc(cur.stdout || "（尚无输出）")}</pre>
       `;
 
+      $("traceLineLabel").textContent = line === null ? "未知行" : `L${line}`;
+      $("traceCodeLine").textContent = `${$("traceLineLabel").textContent}: ${cur.code || "（空行）"}`;
       $("traceFirstBtn").addEventListener("click", () => renderTraceStep(0));
       $("tracePrevBtn").addEventListener("click", () => renderTraceStep(idx - 1));
       $("traceNextBtn").addEventListener("click", () => renderTraceStep(idx + 1));
@@ -2216,6 +2244,11 @@
     }
 
     async function handleTraceCode() {
+      const request = ++state.traceRequest;
+      const epoch = state.lessonEpoch;
+      const isCurrent = () => request === state.traceRequest && epoch === state.lessonEpoch;
+      const code = $("codeEditor").value;
+      const stdin = $("stdinBox").value;
       const btn = $("traceBtn");
       btn.disabled = true;
       btn.textContent = "追踪中...";
@@ -2223,11 +2256,16 @@
       $("traceBody").innerHTML = `<div class="notice-line">正在沙盒里采集逐行变量轨迹...</div>`;
       try {
         const res = await api("/api/trace", {
-          code: $("codeEditor").value,
-          stdin: $("stdinBox").value,
+          code,
+          stdin,
           prefer_docker: $("useDockerToggle").checked,
           max_steps: 200,
         });
+        if (!isCurrent()) return;
+        if ($("codeEditor").value !== code || $("stdinBox").value !== stdin) {
+          $("traceBody").textContent = "代码或模拟输入已编辑，请重新追踪。";
+          return;
+        }
         renderLiveCheck(res.static);
         const tr = res.trace;
         state.traceData = tr;
@@ -2244,10 +2282,12 @@
         }
         renderTraceStep(0);
       } catch (e) {
-        $("traceBody").innerHTML = `<div class="notice-line err">追踪失败：${esc(e.message)}</div>`;
+        if (isCurrent()) $("traceBody").textContent = `追踪失败：${e.message}`;
       } finally {
-        btn.disabled = false;
-        btn.textContent = "单步追踪";
+        if (isCurrent()) {
+          btn.disabled = false;
+          btn.textContent = "单步追踪";
+        }
       }
     }
 
@@ -2255,11 +2295,14 @@
       if (!state.currentLesson) return;
       switchTab("coach");
       $("coachSource").textContent = "离线参考对比";
+      const epoch = state.lessonEpoch;
+      const code = $("codeEditor").value;
       try {
         const res = await api("/api/reference_diff", {
           lesson_id: state.currentLesson.id,
-          code: $("codeEditor").value,
+          code,
         });
+        if (epoch !== state.lessonEpoch || code !== $("codeEditor").value) return;
         const diffHtml = res.identical
           ? `<div class="notice-line ok">你的代码与参考写法完全一致。</div>`
           : `<div class="ref-diff-pre">${(res.diff_lines || [])
@@ -2281,13 +2324,21 @@
           </details>
         `;
       } catch (e) {
-        $("coachBody").innerHTML = `<div class="notice-line err">对比失败：${esc(e.message)}</div>`;
+        if (epoch === state.lessonEpoch && code === $("codeEditor").value) {
+          $("coachBody").textContent = `对比失败：${e.message}`;
+        }
       }
     }
 
     function selectLesson(lessonId) {
       const lesson = state.lessons.find((l) => l.id === lessonId) || state.lessons[0];
+      if (!lesson || lesson.id === state.currentLesson?.id) return;
+      flushDraft();
+      clearTimeout(state.checkTimer);
+      state.lessonEpoch++;
       state.currentLesson = lesson;
+      $("traceBtn").disabled = false;
+      $("traceBtn").textContent = "单步追踪";
       state.traceData = null;
       state.traceLine = null;
       $("traceCount").textContent = "0";
@@ -2389,6 +2440,7 @@
         const res = await api("/api/format", { code: $("codeEditor").value });
         if (res.changed) {
           $("codeEditor").value = res.code;
+          scheduleDraftSave();
         }
         $("syncStatus").textContent = res.summary || "已整理";
         await runStaticCheckNow();
@@ -2399,6 +2451,7 @@
       }
     }
 
+    window.addEventListener("pagehide", flushDraft);
     $("lessonSelect").addEventListener("change", (e) => selectLesson(e.target.value));
     $("formatCodeBtn").addEventListener("click", handleFormatCode);
     $("resetStarterBtn").addEventListener("click", () => {
@@ -2416,8 +2469,7 @@
 
     $("codeEditor").addEventListener("input", scheduleStaticCheck);
     $("stdinBox").addEventListener("input", () => {
-      clearTimeout(state.draftTimer);
-      state.draftTimer = setTimeout(saveDraftNow, 250);
+      scheduleDraftSave();
     });
     $("codeEditor").addEventListener("scroll", () => {
       $("editorGutter").scrollTop = $("codeEditor").scrollTop;
@@ -2666,6 +2718,7 @@
             <span class="term-cmd-meta ${r.ok ? "" : "fail"}">${esc(metaText)}</span>
           </div>
           ${outHtml}${errHtml}${emptyHtml}
+          ${r.output_truncated ? '<div class="notice-line warn">输出超过上限，已截断。</div>' : ""}
         `;
       } catch (e) {
         entry.innerHTML = `
