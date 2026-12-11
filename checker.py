@@ -28,52 +28,69 @@ CHINESE_SYMBOL_MAP = {
 BUILTIN_NAMES = set(dir(builtins))
 
 
+def protected_source_ranges(lines: list[str]) -> tuple[dict[int, list[tuple[int, int]]], set[int]]:
+    """Identify strings and comments so punctuation repair only touches Python syntax."""
+    ranges: dict[int, list[tuple[int, int]]] = {}
+    preserve_lines: set[int] = set()
+    interpolated_starts: list[tuple[int, int]] = []
+
+    def protect(start: tuple[int, int], end: tuple[int, int]) -> None:
+        for row in range(start[0], min(end[0], len(lines)) + 1):
+            left = start[1] if row == start[0] else 0
+            right = end[1] if row == end[0] else len(lines[row - 1])
+            ranges.setdefault(row, []).append((left, right))
+            if start[0] != end[0]:
+                preserve_lines.add(row)
+
+    try:
+        for token in tokenize.generate_tokens(StringIO("\n".join(lines)).readline):
+            kind = tokenize.tok_name[token.type]
+            if kind in ("FSTRING_START", "TSTRING_START"):
+                interpolated_starts.append(token.start)
+            elif kind in ("FSTRING_END", "TSTRING_END") and interpolated_starts:
+                protect(interpolated_starts.pop(), token.end)
+            elif kind in ("STRING", "COMMENT"):
+                protect(token.start, token.end)
+            elif kind == "ERRORTOKEN" and token.string in ("'", '"'):
+                row = token.start[0]
+                protect(token.start, (row, len(lines[row - 1])))
+    except (tokenize.TokenError, IndentationError) as exc:
+        start = exc.args[1] if isinstance(exc, tokenize.TokenError) else (exc.lineno or 1, 0)
+        if interpolated_starts:
+            start = min(start, interpolated_starts[0])
+        protect(start, (len(lines), len(lines[-1])))
+        preserve_lines.update(range(start[0], len(lines) + 1))
+    return ranges, preserve_lines
+
+
+def unprotected_columns(line: str, spans: list[tuple[int, int]]):
+    position = 0
+    for start, end in sorted(spans):
+        yield from range(position, start)
+        position = max(position, end)
+    yield from range(position, len(line))
+
+
 def _scan_chinese_symbols_outside_strings(code: str) -> list[dict]:
-    """
-    扫描代码里位于引号之外的中文全角符号。
-    注意：引号里面（字符串内容）写中文标点完全合法，只检查代码结构层面的符号。
-    """
     issues = []
-    lines = code.splitlines()
-    for line_no, raw_line in enumerate(lines, start=1):
-        # 去掉注释部分（简单按未闭合引号外找 #）
-        in_single = False
-        in_double = False
-        escaped = False
-        for col, ch in enumerate(raw_line, start=1):
-            if escaped:
-                escaped = False
+    lines = code.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    ranges, _ = protected_source_ranges(lines)
+    for row, line in enumerate(lines, start=1):
+        count = 0
+        for column in unprotected_columns(line, ranges.get(row, [])):
+            ch = line[column]
+            if ch not in CHINESE_SYMBOL_MAP:
                 continue
-            if ch == "\\":
-                escaped = True
-                continue
-            if ch == "'" and not in_double:
-                in_single = not in_single
-                continue
-            if ch == '"' and not in_single:
-                in_double = not in_double
-                continue
-            if not in_single and not in_double:
-                if ch == "#":
-                    break
-                if ch in CHINESE_SYMBOL_MAP:
-                    expected, cn_name = CHINESE_SYMBOL_MAP[ch]
-                    issues.append(
-                        {
-                            "line": line_no,
-                            "col": col,
-                            "severity": "error",
-                            "code": "CHINESE_PUNCTUATION",
-                            "title": f"第 {line_no} 行混入了{cn_name}「{ch}」",
-                            "detail": (
-                                f"Python 代码符号必须是英文半角，不能在引号外面使用{cn_name}「{ch}」。"
-                            ),
-                            "hint": f"把第 {line_no} 行第 {col} 列的「{ch}」切换成英文输入法下的「{expected}」。",
-                        }
-                    )
-                    # 每行报前两个即可，避免刷屏
-                    if len([x for x in issues if x["line"] == line_no]) >= 2:
-                        break
+            expected, name = CHINESE_SYMBOL_MAP[ch]
+            issues.append({
+                "line": row, "col": column + 1, "severity": "error", "code": "CHINESE_PUNCTUATION",
+                "title": f"第 {row} 行混入了{name}「{ch}」",
+                "detail": f"Python 代码符号必须使用半角字符，不能在引号外使用{name}。",
+                "hint": f"把第 {row} 行第 {column + 1} 列的「{ch}」改成「{expected}」。",
+            })
+            count += 1
+            if count == 2:
+                break
     return issues
 
 
@@ -130,9 +147,8 @@ def _ast_beginner_checks(tree: ast.AST) -> list[dict]:
     """语法合法后，再检查新手高频逻辑隐患。"""
     issues = []
 
-    # 1. 收集所有被赋值的变量名、函数名、导入名，顺便记录哪些变量来自原始 input()
+    # 1. 收集所有被赋值的变量名、函数名、导入名
     defined_names = set(BUILTIN_NAMES)
-    raw_input_vars = set()
 
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -144,7 +160,7 @@ def _ast_beginner_checks(tree: ast.AST) -> list[dict]:
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             defined_names.add(node.name)
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                for arg in node.args.args + node.args.kwonlyargs:
+                for arg in node.args.posonlyargs + node.args.args + node.args.kwonlyargs:
                     defined_names.add(arg.arg)
                 if node.args.vararg:
                     defined_names.add(node.args.vararg.arg)
@@ -155,14 +171,6 @@ def _ast_beginner_checks(tree: ast.AST) -> list[dict]:
                 for sub in ast.walk(target):
                     if isinstance(sub, ast.Name):
                         defined_names.add(sub.id)
-            if (
-                isinstance(node.value, ast.Call)
-                and isinstance(node.value.func, ast.Name)
-                and node.value.func.id == "input"
-                and len(node.targets) == 1
-                and isinstance(node.targets[0], ast.Name)
-            ):
-                raw_input_vars.add(node.targets[0].id)
         elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
             defined_names.add(node.target.id)
         elif isinstance(node, (ast.For, ast.AsyncFor)):
@@ -222,22 +230,7 @@ def _ast_beginner_checks(tree: ast.AST) -> list[dict]:
                             }
                         )
 
-    # 4. 检查对原始 input() 变量直接做减/乘/除运算（文字不能直接除以数字）
-    for node in ast.walk(tree):
-        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Sub, ast.Div, ast.FloorDiv, ast.Mod)):
-            for side in (node.left, node.right):
-                if isinstance(side, ast.Name) and side.id in raw_input_vars:
-                    issues.append(
-                        {
-                            "line": node.lineno,
-                            "col": node.col_offset + 1,
-                            "severity": "error",
-                            "code": "STR_ARITHMETIC",
-                            "title": f"第 {node.lineno} 行把文字盒子「{side.id}」直接拿来做数学运算了",
-                            "detail": "input() 拿到的结果永远是文字（字符串），不能直接拿去做减法或除法。",
-                            "hint": f"先用 float({side.id}) 或 int({side.id}) 把它变成数字再计算。",
-                        }
-                    )
+    issues.extend(_input_arithmetic_checks(tree))
 
     # 5. 检查明显未定义的变量名（Load 状态且不在已定义集合中）
     seen_undef = set()
@@ -257,6 +250,44 @@ def _ast_beginner_checks(tree: ast.AST) -> list[dict]:
                     }
                 )
 
+    return issues
+
+
+def _input_arithmetic_checks(tree: ast.AST) -> list[dict]:
+    issues = []
+    for node in ast.walk(tree):
+        for _, block in ast.iter_fields(node):
+            if not isinstance(block, list) or not block or not isinstance(block[0], ast.stmt):
+                continue
+            raw_inputs: set[str] = set()
+            for statement in block:
+                for expression in ast.iter_child_nodes(statement):
+                    if not isinstance(expression, ast.expr):
+                        continue
+                    for item in ast.walk(expression):
+                        if not isinstance(item, ast.BinOp) or not isinstance(item.op, (ast.Sub, ast.Div, ast.FloorDiv)):
+                            continue
+                        for operand in (item.left, item.right):
+                            if isinstance(operand, ast.Name) and operand.id in raw_inputs:
+                                issues.append({
+                                    "line": item.lineno, "col": item.col_offset + 1, "severity": "warning",
+                                    "code": "STR_ARITHMETIC",
+                                    "title": f"第 {item.lineno} 行可能在对 input() 返回的字符串做数学运算",
+                                    "detail": f"「{operand.id}」最近一次直接接收了 input() 返回的文本。",
+                                    "hint": f"如果这里要计算数字，先用 float({operand.id}) 或 int({operand.id}) 转换。",
+                                })
+                if not isinstance(statement, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Expr)):
+                    raw_inputs.clear()
+                    continue
+                raw_inputs.difference_update(
+                    item.id for item in ast.walk(statement)
+                    if isinstance(item, ast.Name) and isinstance(item.ctx, ast.Store)
+                )
+                if (
+                    isinstance(statement, ast.Assign) and isinstance(statement.value, ast.Call)
+                    and isinstance(statement.value.func, ast.Name) and statement.value.func.id == "input"
+                ):
+                    raw_inputs.update(target.id for target in statement.targets if isinstance(target, ast.Name))
     return issues
 
 

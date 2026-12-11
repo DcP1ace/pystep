@@ -102,6 +102,13 @@ LESSONS = [
         "default_stdin": "超弟\n记账本",
         "expected_substrings": ["超弟", "记账本"],
         "forbidden_substrings": ["{name}", "{project}"],
+        "additional_tests": [
+            {
+                "name": "另一组称呼和项目", "stdin": "小林\n读书笔记",
+                "expected_substrings": ["小林", "读书笔记"],
+                "forbidden_substrings": ["{name}", "{project}"],
+            },
+        ],
         "criteria_hint": "输入「超弟」和「记账本」，输出应包含这两个词。",
         "fallback_quiz": {
             "summary": "巩固 L2：input() 接变量、中英文符号区分、花括号填变量名。",
@@ -169,6 +176,9 @@ LESSONS = [
         "default_stdin": "超弟\n90",
         "expected_substrings": ["超弟", "1.5"],
         "forbidden_substrings": [],
+        "additional_tests": [
+            {"name": "150 分钟", "stdin": "小林\n150", "expected_substrings": ["小林", "2.5"]},
+        ],
         "criteria_hint": "输入 超弟 和 90 后，输出应包含 超弟 和 1.5。",
         "fallback_quiz": {
             "summary": "巩固 L3：str 与 float 的区别、除法换算与小数位格式化。",
@@ -238,6 +248,16 @@ LESSONS = [
         "default_stdin": "45",
         "expected_substrings": ["今日达标"],
         "forbidden_substrings": ["继续加油"],
+        "additional_tests": [
+            {
+                "name": "低于目标", "stdin": "5",
+                "expected_substrings": ["继续加油"], "forbidden_substrings": ["今日达标"],
+            },
+            {
+                "name": "恰好达标", "stdin": "30",
+                "expected_substrings": ["今日达标"], "forbidden_substrings": ["继续加油"],
+            },
+        ],
         "criteria_hint": "输入 45 分钟时，只应该打印「今日达标」，不能打印「继续加油」。",
         "fallback_quiz": {
             "summary": "巩固 L4：比较运算符（>=, ==）、冒号规则与 if/else 分支。",
@@ -861,6 +881,13 @@ LESSONS = [
         "default_stdin": "1天",
         "expected_substrings": ["请输入纯数字", "安全路径检查： True", "危险路径检查： False"],
         "forbidden_substrings": ["危险路径检查： True"],
+        "additional_tests": [
+            {
+                "name": "合法数字", "stdin": "90",
+                "expected_substrings": ["1.5 小时", "安全路径检查： True", "危险路径检查： False"],
+                "forbidden_substrings": ["请输入纯数字", "危险路径检查： True"],
+            },
+        ],
         "criteria_hint": "输入「1天」时不能崩溃，要打印「请输入纯数字」，且危险路径必须返回 False！",
         "fallback_quiz": {
             "summary": "巩固 L12：异常捕获 try/except、防路径穿越与 AI 沙盒防御思维。",

@@ -10,6 +10,7 @@ import json
 import os
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -43,6 +44,30 @@ PROVIDER_PRESETS = {
         "protocol": "openai",
     },
 }
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _base_url(provider: str, address: str) -> str:
+    parts = urllib.parse.urlsplit(address.strip())
+    if (
+        parts.scheme not in ("http", "https") or not parts.hostname
+        or parts.username is not None or parts.password is not None or parts.query or parts.fragment
+    ):
+        raise ValueError("模型接口地址必须是无账号、查询参数或片段的 HTTP(S) 地址")
+    port = parts.port
+    host = parts.hostname
+    if ":" in host:
+        host = f"[{host}]"
+    if port is not None and (parts.scheme, port) not in (("http", 80), ("https", 443)):
+        host = f"{host}:{port}"
+    path = parts.path.rstrip("/")
+    if not path and provider != "gemini":
+        path = "/v1"
+    return urllib.parse.urlunsplit((parts.scheme, host, path, "", ""))
 
 
 def _read_dotenv() -> dict:
@@ -85,10 +110,21 @@ def load_config() -> dict:
     if CONFIG_FILE.exists():
         try:
             saved = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-            for field in ("provider", "base_url", "model", "api_key"):
-                if field in saved and saved[field] is not None:
-                    cfg[field] = str(saved[field]).strip()
-        except Exception:
+            if isinstance(saved, dict):
+                provider = str(saved.get("provider") or cfg["provider"]).strip()
+                preset = PROVIDER_PRESETS.get(provider, PROVIDER_PRESETS["custom"])
+                default_base = cfg["base_url"] if provider == cfg["provider"] else preset["base_url"]
+                default_model = cfg["model"] if provider == cfg["provider"] else preset["default_model"]
+                address = _base_url(provider, str(saved.get("base_url") or default_base))
+                same_endpoint = (provider, address) == (cfg["provider"], _base_url(cfg["provider"], cfg["base_url"]))
+                key = saved.get("api_key")
+                cfg.update(
+                    provider=provider,
+                    base_url=address,
+                    model=str(saved.get("model") or default_model).strip(),
+                    api_key=str(key).strip() if key is not None else (cfg["api_key"] if same_endpoint else ""),
+                )
+        except (OSError, ValueError):
             pass
     return cfg
 
@@ -100,16 +136,21 @@ def save_config(new_cfg: dict) -> dict:
     if provider not in PROVIDER_PRESETS:
         provider = "custom"
     preset = PROVIDER_PRESETS[provider]
-    base_url = str(new_cfg.get("base_url") or preset["base_url"]).strip().rstrip("/")
-    model = str(new_cfg.get("model") or preset["default_model"]).strip()
+    same_provider = provider == current["provider"]
+    default_base = current["base_url"] if same_provider else preset["base_url"]
+    default_model = current["model"] if same_provider else preset["default_model"]
+    base_url = _base_url(provider, str(new_cfg.get("base_url") or default_base))
+    model = str(new_cfg.get("model") or default_model).strip()
 
     raw_key = new_cfg.get("api_key")
     if raw_key is not None and str(raw_key).strip() != "":
         api_key = str(raw_key).strip()
     elif new_cfg.get("clear_key"):
         api_key = ""
+    elif same_provider and base_url == _base_url(provider, current["base_url"]):
+        api_key = current["api_key"]
     else:
-        api_key = current.get("api_key", "")
+        api_key = ""
 
     merged = {
         "provider": provider,
@@ -163,11 +204,11 @@ def _call_llm_json(system_prompt: str, user_prompt: str, cfg: dict | None = None
 
     provider = c.get("provider", "gemini")
     protocol = PROVIDER_PRESETS.get(provider, {}).get("protocol", "openai")
-    base_url = c["base_url"].rstrip("/")
+    base_url = _base_url(provider, c["base_url"])
     model = c["model"]
 
     if protocol == "gemini":
-        url = f"{base_url}/models/{model}:generateContent?key={api_key}"
+        url = f"{base_url}/models/{urllib.parse.quote(model, safe='')}:generateContent"
         payload = {
             "systemInstruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
@@ -176,11 +217,8 @@ def _call_llm_json(system_prompt: str, user_prompt: str, cfg: dict | None = None
                 "responseMimeType": "application/json",
             },
         }
-        headers = {"Content-Type": "application/json"}
+        headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
     else:
-        # 如果用户只填了域名（如 https://api.example.com），自动补全 /v1
-        if base_url.count("/") == 2:
-            base_url = f"{base_url}/v1"
         url = f"{base_url}/chat/completions"
         payload = {
             "model": model,
@@ -203,13 +241,14 @@ def _call_llm_json(system_prompt: str, user_prompt: str, cfg: dict | None = None
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout) as resp:
             body = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as http_err:
-        err_body = http_err.read().decode("utf-8", errors="replace")[:400]
+        err_body = http_err.read(4096).decode("utf-8", errors="replace").replace(api_key, "[已隐藏]")[:400]
         raise RuntimeError(f"API 返回 HTTP {http_err.code}：{err_body}") from http_err
     except Exception as exc:
-        raise RuntimeError(f"连接大模型失败：{exc}") from exc
+        detail = str(exc).replace(api_key, "[已隐藏]")
+        raise RuntimeError(f"连接大模型失败：{detail}") from exc
 
     if protocol == "gemini":
         candidates = body.get("candidates") or []

@@ -13,43 +13,42 @@ import time
 import uuid
 from pathlib import Path
 
-DEFAULT_DOCKER_IMAGE = os.environ.get("PYCOACH_DOCKER_IMAGE", "openclaw-sandbox:bookworm-slim")
+DEFAULT_DOCKER_IMAGE = os.environ.get("PYCOACH_DOCKER_IMAGE", "python:3.12-slim")
+
+
+def local_execution_enabled() -> bool:
+    return os.environ.get("PYCOACH_ALLOW_LOCAL") == "1"
 
 
 def check_docker_status() -> dict:
     """检查本机 Docker 是否已启动，以及沙盒镜像是否存在。"""
     try:
         res = subprocess.run(
-            ["docker", "image", "inspect", DEFAULT_DOCKER_IMAGE],
+            ["docker", "image", "inspect", "--format", "{{.Os}}", DEFAULT_DOCKER_IMAGE],
             capture_output=True,
             text=True,
             timeout=4,
         )
-        if res.returncode == 0:
+        if res.returncode == 0 and res.stdout.strip() == "linux":
             return {
                 "available": True,
                 "image": DEFAULT_DOCKER_IMAGE,
                 "message": f"Docker 安全沙盒已就绪（{DEFAULT_DOCKER_IMAGE}）",
             }
-        # Docker 可能在跑，但没有指定镜像，检查是否有 python 镜像或 daemon 是否在线
-        ping = subprocess.run(["docker", "info"], capture_output=True, text=True, timeout=4)
-        if ping.returncode == 0:
-            return {
-                "available": False,
-                "image": DEFAULT_DOCKER_IMAGE,
-                "message": f"Docker 已启动，但未找到镜像 {DEFAULT_DOCKER_IMAGE}，当前将使用本地限时子进程运行。",
-            }
-        return {
-            "available": False,
-            "image": DEFAULT_DOCKER_IMAGE,
-            "message": "Docker Desktop 未启动，当前自动切换为本地限时运行模式。",
-        }
-    except Exception:
-        return {
-            "available": False,
-            "image": DEFAULT_DOCKER_IMAGE,
-            "message": "未检测到可用 Docker，当前使用本地限时运行模式。",
-        }
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return {
+        "available": False,
+        "image": DEFAULT_DOCKER_IMAGE,
+        "message": f"需要 Linux Docker 容器及本地镜像 {DEFAULT_DOCKER_IMAGE}，请启动 Docker 并拉取所需镜像。",
+    }
+
+
+def _blocked_execution(message: str) -> dict:
+    return {
+        "ok": False, "exit_code": -1, "stdout": "", "stderr": message,
+        "elapsed_ms": 0, "timed_out": False,
+    }
 
 
 def translate_runtime_error(stderr_text: str) -> dict | None:
@@ -150,8 +149,21 @@ def run_code(
     在隔离环境里运行 Python 代码并返回完整执行报告。
     """
     started = time.perf_counter()
-    docker_info = check_docker_status() if prefer_docker else {"available": False}
-    use_docker = bool(prefer_docker and docker_info.get("available"))
+    blocked = None
+    if prefer_docker:
+        docker_info = check_docker_status()
+        if not docker_info["available"]:
+            blocked = docker_info["message"]
+    elif not local_execution_enabled():
+        blocked = "本机执行未启用。请使用 Docker，或在信任代码的情况下显式启用 PYCOACH_ALLOW_LOCAL。"
+    if blocked:
+        return {
+            **_blocked_execution(blocked),
+            "sandbox_mode": "blocked",
+            "runtime_label": "执行已阻止",
+            "friendly_error": None,
+        }
+    use_docker = prefer_docker
 
     # 统一换行符，确保末尾有换行供最后一个 input() 正常读取
     normalized_stdin = stdin_text.replace("\r\n", "\n")
@@ -161,6 +173,7 @@ def run_code(
     with tempfile.TemporaryDirectory(prefix="pycoach_") as tmpdir:
         script_path = Path(tmpdir) / "main.py"
         script_path.write_text(code, encoding="utf-8")
+        script_path.chmod(0o644)
 
         container_name = f"pycoach-{uuid.uuid4().hex[:10]}"
         if use_docker:
@@ -187,14 +200,17 @@ def run_code(
                 "-e",
                 "PYTHONIOENCODING=utf-8",
                 "-v",
-                f"{tmpdir}:/code:ro",
+                f"{script_path}:/work/main.py:ro",
+                "-w",
+                "/work",
+                "--",
                 DEFAULT_DOCKER_IMAGE,
                 "python3",
                 "-I",
                 "-X",
                 "utf8",
                 "-u",
-                "/code/main.py",
+                "/work/main.py",
             ]
             env = None
             runtime_label = "Docker 隔离运行（断网 / 只读 / 64MB）"
@@ -304,11 +320,19 @@ def run_terminal_command(
     if normalized_stdin and not normalized_stdin.endswith("\n"):
         normalized_stdin += "\n"
 
-    docker_ok = check_docker_status().get("available") if mode == "docker" else False
-    use_docker = mode == "docker" and docker_ok
+    use_docker = mode == "docker"
+    if use_docker:
+        docker_info = check_docker_status()
+        if not docker_info["available"]:
+            return {**_blocked_execution(docker_info["message"]), "mode": "blocked", "cwd_label": "终端未运行"}
+    elif mode != "local" or not local_execution_enabled():
+        message = "本机终端未启用。请使用 Docker，或在信任命令的情况下显式启用 PYCOACH_ALLOW_LOCAL。"
+        return {**_blocked_execution(message), "mode": "blocked", "cwd_label": "终端未运行"}
 
     with tempfile.TemporaryDirectory(prefix="pycoach_term_") as tmpdir:
-        (Path(tmpdir) / "main.py").write_text(code or "", encoding="utf-8")
+        script_path = Path(tmpdir) / "main.py"
+        script_path.write_text(code or "", encoding="utf-8")
+        script_path.chmod(0o644)
         container_name = f"pycoach-term-{uuid.uuid4().hex[:10]}"
 
         if use_docker:
@@ -337,9 +361,10 @@ def run_terminal_command(
                 "-e",
                 "PYTHONUTF8=1",
                 "-v",
-                f"{tmpdir}:/work:ro",
+                f"{script_path}:/work/main.py:ro",
                 "-w",
                 "/work",
+                "--",
                 DEFAULT_DOCKER_IMAGE,
                 "sh",
                 "-c",
@@ -356,7 +381,10 @@ def run_terminal_command(
                 "$OutputEncoding = [System.Text.Encoding]::UTF8; "
                 + cmd_text
             )
-            exec_cmd = ["powershell", "-NoProfile", "-Command", ps_wrapped]
+            exec_cmd = (
+                ["powershell", "-NoProfile", "-Command", ps_wrapped]
+                if os.name == "nt" else ["sh", "-c", cmd_text]
+            )
             cwd = str(work_dir)
             env = os.environ.copy()
             env["PYTHONIOENCODING"] = "utf-8"

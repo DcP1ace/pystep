@@ -7,21 +7,26 @@
 ```bash
 git clone https://github.com/DcP1ace/pystep.git
 cd pystep
+docker pull python:3.12-slim
 python app.py
 ```
 
 启动后浏览器打开：`http://127.0.0.1:8765`
 
-> 需要 Python 3.10+。如果本机已启动 Docker Desktop，代码与终端默认在断网、只读、限内存的容器内执行；未启动 Docker 时会自动降级为本机限时子进程。
+需要 Python 3.10+。执行代码和终端命令需要支持 Linux 容器的 Docker。默认镜像是 `python:3.12-slim`，可通过 `PYCOACH_DOCKER_IMAGE` 指定已下载的 Linux Python 镜像。缺少 Docker 或镜像时，执行会被阻止，静态检查、排版和题库仍可使用。
+
+如需执行自己信任的本机代码，启动前设置环境变量 `PYCOACH_ALLOW_LOCAL=1`，再在页面上主动选择本机模式。本机执行使用当前系统用户的权限和网络。
 
 ### 可选：配置模型接口
 
 如需启用「逐步检查」与动态「巩固题」，可在网页右上角 **「模型设置」** 填入 Gemini / DeepSeek / OpenAI 或任意 OpenAI 兼容接口密钥。配置仅保存在本机 `.pycoach_config.json`（已在 `.gitignore` 中忽略，不会提交到仓库）。
 
+密钥只会在原供应商和原接口地址下复用。更换供应商或地址时，请填入相应的密钥。模型请求会发送当前代码及点评所需的检查结果。
+
 ## 核心功能
 
 - **实时语法预检与一键排版（`checker.py`、`formatter.py`）**：基于 `ast` 检测中文全角标点、漏引号、漏 `f` 前缀、未定义变量等问题；支持一键整理缩进（Tab 转 4 空格、冒号块补缩进）并自动清理引号外中文标点。
-- **12 级渐进练习（`lessons.py`）**：覆盖变量、输入、类型转换、`if/else`、列表、字典、`for`、嵌套筛选、函数、JSON 解析、本地文本检索、异常捕获与路径校验，配套语法参考示例与正反向双判题。
+- **12 级渐进练习（`lessons.py`）**：覆盖变量、输入、类型转换、`if/else`、列表、字典、`for`、嵌套筛选、函数、JSON 解析、本地文本检索、异常捕获与路径校验。编辑模拟输入可以试跑任意样例，关卡通过由内置用例判定。
 - **安全沙盒与终端测试（`sandbox_runner.py`）**：优先使用 Docker 断网、只读、限内存（64MB）、限进程数（20）和超时强杀机制隔离执行代码与终端命令，并自动挂载当前编辑器代码为 `/work/main.py`。
 - **30 天打卡进度（`progress.py`）**：本地 JSON 持久化记录已完成天数、连续打卡天数、关卡通过状态与运行次数。
 - **可选模型接口（`ai_coach.py`）**：支持 Gemini 与 OpenAI 兼容协议，结合修改步骤轨迹输出结构化 JSON 点评与巩固测验。
@@ -50,6 +55,14 @@ python app.py
 ├── LICENSE             # MIT 开源协议
 └── .gitignore          # 排除本机密钥与进度文件
 ```
+
+## 测试
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+已启动 Linux 容器模式并拉取镜像后，设置环境变量 `PYCOACH_TEST_DOCKER=1`，再运行同一命令，可同时执行 Docker 集成测试。
 
 ## License
 
