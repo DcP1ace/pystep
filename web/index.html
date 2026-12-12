@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PyStep · 代码练习台</title>
+  <title>PyStep V2.1 · 学习中心与代码练习台</title>
   <style>
     :root {
       --bg: #ffffff;
@@ -1354,20 +1354,116 @@
       .panel-term.active {min-height:480px}
       .editor,.stdin-area {font-size:16px}
     }
+    /* Learning center */
+    [hidden] {display:none!important}
+    #homeBtn {font-size:14px;white-space:nowrap;color:var(--focus);font-weight:650}
+    .learning .app {overflow:visible;height:auto;min-height:100dvh}
+    .learning :is(.split,#lessonSelect,#homeBtn,.v-sep,#openShortcutModalBtn) {display:none}
+    .learning .topbar {padding-inline:max(4%,calc((100% - 1230px)/2));height:74px}
+    .learning .topbar-left {width:auto}
+    .learning .topbar-left::after {content:"学习中心";font-size:15px;font-weight:650;padding-left:18px;border-left:1px solid var(--line);color:var(--focus)}
+    body:not(.learning) #learn {display:none}
+    #learn {width:min(92%,1230px);margin:30px auto 60px;line-height:1.65;font-size:16px}
+    #learningStatus:empty {display:none}
+    #learn #learningStatus {background:#e8e6fe;color:#483da7;padding:9px 14px;border-radius:9px;margin:0 0 14px;font-size:14px}
+    #learn :is(h1,h2,h3,p) {margin:0}
+    #learn h1 {font-size:clamp(24px,2.35vw,33px);letter-spacing:-.04em}
+    #learn h2 {font-size:20px}
+    #learn h3 {font-size:16px}
+    #learn button {font-size:14px;line-height:1.5}
+    #learn .welcome,.lineHead,#figures,.courseRow,#routeFilter {display:flex;align-items:center;gap:12px;justify-content:space-between}
+    #learn .welcome {margin-bottom:23px}
+    #guideLine,#learn small,#learn #why {color:var(--ink-3);font-size:14px}
+    #learn .welcome button {flex-shrink:0;padding:10px 16px;background:white}
+    .learnGrid {display:grid;grid-template-columns:minmax(0,1.58fr) minmax(350px,1fr);gap:22px;align-items:stretch}
+    #learn .tile {background:white;border:1px solid var(--line);border-radius:19px;box-shadow:0 6px 20px #24358405;padding:26px;min-width:0}
+    #learn .resume {position:relative;display:flex;align-items:center;isolation:isolate;overflow:hidden;color:white;border:0;background:radial-gradient(ellipse at 85% -15%,#987efd,transparent 70%),linear-gradient(125deg,#4930bc,#604ce2);padding:31px}
+    .resumeCopy {width:63%}
+    .resume .meta {font:600 14px/1.5 var(--font-mono);color:#e1dbff}
+    #learn #resumeName {margin:10px 0 7px;font-size:clamp(21px,2vw,28px);line-height:1.45}
+    #learn #resumeGoal {color:#f5f2ff;line-height:1.7;font-size:15px;overflow-wrap:anywhere}
+    .resume .art {width:38%;position:absolute;right:1.5%;top:50%;transform:translateY(-50%);z-index:-1;filter:drop-shadow(0 18px 12px #32158444)}
+    #learn #resume {margin-top:22px;background:white;color:#4936bb;border:none;padding:12px 24px;border-radius:9px;font-size:16px;font-weight:680}
+    #learn #resume:hover {background:#e9e5ff}
+    #learn .activity {display:flex;flex-direction:column;justify-content:center}
+    #doneRate,#reason,#dailyTag {color:#5541bf;font-size:14px}
+    .meter {background:#ebeaf6;margin:15px 0 20px;height:9px;border-radius:10px;overflow:hidden}
+    .meter i {display:block;height:100%;background:#6a53e2;border-radius:10px}
+    #figures {gap:0;margin-bottom:24px}
+    #figures div {flex:1;text-align:center;border-right:1px solid var(--line)}
+    #figures div:last-child {border:0}
+    #figures strong {display:block;font-size:25px;line-height:1.35}
+    #activityDays {margin-top:10px;display:grid;grid-template-columns:repeat(14,1fr);gap:5px}
+    #activityDays i {aspect-ratio:1;background:#eceef5;border-radius:4px}
+    #activityDays .marked {background:#6a54de}
+    #activityDays i:last-child {box-shadow:0 0 0 1px white,0 0 0 2px #7a65ed}
+    #learn #routeFilter {justify-content:flex-start;margin:14px 0 8px;gap:5px}
+    #routeFilter button {border-radius:7px;border:0;color:var(--ink-3);padding:7px 14px}
+    #routeFilter [aria-pressed=true] {background:#edeaff;color:#513cc9;font-weight:650}
+    .courseRow {text-align:left;width:100%;border:0;border-top:1px solid var(--line);border-radius:0;gap:15px;padding:16px 4px}
+    .courseRow:hover {background:#f8f8ff}
+    #learn .courseRow b {font:600 14px/40px var(--font-mono);text-align:center;width:40px;background:#eff0f7;color:#595f7b;border-radius:11px;flex-shrink:0}
+    #learn .courseRow.passed b {background:#daf7ea;color:#16765b}
+    #learn .courseRow.last b {background:#6550db;color:white}
+    .courseRow span {flex:1;font-size:16px;font-weight:600}
+    .courseRow small {display:block;flex-shrink:0;font-weight:400}
+    #learn .courseRow.last>small,#learn #lab {color:var(--focus)}
+    .nextBox {display:flex;flex-direction:column;gap:20px}
+    #learn #nextName {margin:16px 0 6px}
+    #learn #goNext {margin-top:15px;border-color:#dad3fe;color:#5740c5;padding:9px 16px}
+    #learn .daily p {margin:14px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+    #optionsDay {display:grid;gap:8px}
+    #learn #optionsDay button {text-align:left;padding:11px 13px;border-radius:9px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink-2);font:14px/1.55 var(--font-mono);opacity:1}
+    #optionsDay .right {background:#e5fbf0;border-color:#6fc5a0}
+    #optionsDay .wrong {background:#fff1eb;border-color:#e79c83}
+    #learn #tipDay {font-size:14px;color:#4c3dad}
+    #learn :disabled {cursor:default}
+    @media(max-width:960px){
+      .learning .topbar {height:auto}
+      .learning .topbar-right {width:auto;margin-left:auto}
+      #learn {width:94%;margin-top:18px}
+      .learnGrid {grid-template-columns:1fr;gap:14px}
+      #learn .tile {padding:20px}
+      .nextBox {grid-row:3;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:14px}
+      #activityDays i {max-height:28px}
+      #homeBtn {padding:4px;font-size:13px}
+      .topbar-left #lessonSelect {max-width:49%}
+      #learn #guideLine {font-size:13px}
+    }
+    @media(max-width:600px){
+      .learning .topbar-left::after {display:none}
+      .learning #dockerBadge,.learning #topStreakText {display:none}
+      .learning .topbar {flex-wrap:nowrap;padding:12px;gap:5px}
+      .learning .topbar-left {flex-shrink:0}
+      .learning .app-name {font-size:20px}
+      .learning .topbar-right {gap:4px}
+      .learning #openApiModalBtn {padding:6px}
+      #learn .welcome {margin:0 4px 16px;gap:6px}
+      #learn h1 {font-size:21px}
+      #learn .welcome button {padding:8px 10px}
+      #learn #resumeGoal {font-size:14px}
+      .resumeCopy {width:100%}
+      #learn .resume h2,#learn #resumeGoal {max-width:72%}
+      .resume .art {right:-2%;width:34%;top:62%}
+      .courseRow span {font-size:14px}
+      .courseRow {gap:10px}
+      #learn .courseRow small {font-size:13px}
+    }
   </style>
 </head>
-<body>
+<body class="learning">
   <div class="app">
     <header class="topbar">
       <div class="topbar-left">
         <span class="app-name"><svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect x="1" y="1" width="34" height="34" rx="10" fill="#5b46da"/><path d="M8 12l7 6-7 6M17 24h10" stroke="white" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/><circle cx="26" cy="10" r="3" fill="#b4ffc7"/></svg>PyStep</span>
         <span class="v-sep"></span>
+        <button class="btn-text" id="homeBtn">学习中心</button>
         <select id="lessonSelect" aria-label="选择练习关卡"></select>
       </div>
 
       <div class="topbar-right">
         <button class="progress-btn" id="openProgressModalBtn" type="button" title="查看 30 天打卡记录">
-          <span id="topProgressText">进度 0/30</span>
+          <span id="topProgressText">计划 0/30 天</span>
           <span class="bar-track"><span class="bar-fill" id="topProgressFill"></span></span>
           <span id="topStreakText">连续 0 天</span>
         </button>
@@ -1381,12 +1477,62 @@
       </div>
     </header>
 
+    <main id="learn" aria-label="学习中心">
+      <p id="learningStatus" role="status">正在读取学习记录…</p>
+      <div class="welcome"><div><h1>今天，继续学 Python</h1><p id="guideLine"></p></div><button id="days" class="btn-outline">30 天计划</button></div>
+      <div class="learnGrid">
+        <section class="resume tile">
+          <div class="resumeCopy">
+            <div class="meta" id="where"></div><h2 id="resumeName"></h2><p id="resumeGoal"></p>
+            <button id="resume" disabled>开始练习</button>
+          </div>
+          <svg aria-hidden="true" viewBox="0 0 290 230" class="art">
+            <defs>
+              <linearGradient id="card" x2=".8" y2=".8"><stop stop-color="#fff"/><stop offset="1" stop-color="#cdcaff"/></linearGradient>
+              <linearGradient id="purple" x2="1" y2="1"><stop stop-color="#917cfc"/><stop offset="1" stop-color="#4934bd"/></linearGradient>
+              <pattern id="mesh" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="5" cy="5" r="1.2" fill="#bcb6ff"/></pattern>
+            </defs>
+            <circle r="104" cx="152" cy="115" fill="url(#mesh)" opacity=".45"/>
+            <g transform="translate(29 29) rotate(-11 119 95)">
+              <rect x="6" y="41" width="192" height="146" rx="16" fill="#322289" stroke="#c6bbff"/>
+              <rect x="18" y="26" width="192" height="146" rx="16" fill="#8978ed" stroke="#c6bbff"/>
+              <rect x="30" y="11" width="192" height="146" rx="16" fill="url(#card)"/>
+              <path d="M30 43h192" stroke="#b3a7ec"/>
+              <g fill="#9686ee"><circle cx="48" cy="28" r="4"/><circle cx="62" cy="28" r="4"/><circle cx="76" cy="28" r="4"/></g>
+              <g stroke="#7057df" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="11"><path d="M91 78 66 99l25 21m63-42 25 21-25 21m-23-53-19 65"/></g>
+            </g>
+            <path d="M238 119l39 20v44l-39 20-39-20v-44z" fill="#a3efce"/><path d="M216 161l15 14 29-30" fill="none" stroke="#213e55" stroke-linecap="round" stroke-linejoin="round" stroke-width="8"/>
+            <path d="M41 23v29m-15-14h30M263 29v19m-9-10h19" stroke="#ebe9ff" stroke-linecap="round" stroke-width="4"/>
+          </svg>
+        </section>
+        <section class="tile activity">
+          <div class="lineHead"><h2>学习进度</h2><span id="doneRate"></span></div>
+          <div class="meter"><i id="fill"></i></div>
+          <div id="figures"></div>
+          <div class="lineHead"><h3>近 14 天</h3><small id="activeDays"></small></div>
+          <div id="activityDays"></div>
+        </section>
+        <section class="tile track">
+          <div class="lineHead"><h2>练习路线</h2><button id="lab" class="btn-text">自由实验室</button></div>
+          <div id="routeFilter"><button data-filter="all" aria-pressed="true">全部</button><button data-filter="todo">待完成</button><button data-filter="done">已通过</button></div>
+          <div id="courseList"></div>
+        </section>
+        <div class="nextBox">
+          <section class="tile advice"><div class="lineHead"><h2>下一步建议</h2><small id="reason"></small></div>
+            <h3 id="nextName"></h3><p id="why"></p><button class="btn-outline" id="goNext">去练习</button>
+          </section>
+          <section class="tile daily"><div class="lineHead"><h2>每日一练</h2><small id="dailyTag"></small></div>
+            <p id="promptDay"></p><div id="optionsDay"></div><p id="tipDay" role="status"></p><button id="moreDay" class="btn-text" hidden>再练一题</button>
+          </section>
+        </div>
+      </div>
+    </main>
     <main class="split">
       <!-- 左侧：题目 + 同步 + 编辑器 + 模拟输入 + 输出 -->
       <section class="col-left">
         <div class="task-bar">
           <div class="task-head">
-            <h1 class="task-title" id="lessonTitle">加载中...</h1>
+            <h1 class="task-title" id="lessonTitle" tabindex="-1">加载中...</h1>
 
           </div>
           <p class="task-goal" id="lessonGoal"></p>
@@ -1704,7 +1850,7 @@
       staticRequest: 0,
       draftTimer: null,
       watchedMtime: 0,
-      watchTimer: null,
+      watchTimer: null, fileRequest: 0, syncedCode: null, reading: null,
       checkTimer: null,
       termHistory: [],
       termHistIdx: -1,
@@ -1756,6 +1902,134 @@
       });
     }
 
+    const LAST_LESSON = 'pystep_last_v21';
+    let courseFilter = 'all', questionIndex = 0;
+    function savedLesson() {
+      try { return localStorage.getItem(LAST_LESSON) } catch { return null }
+    }
+    function dateKey(day) {
+      return [day.getFullYear(),String(day.getMonth()+1).padStart(2,'0'),String(day.getDate()).padStart(2,'0')].join('-');
+    }
+    // Prefer unresolved errors, then unpractised concepts, then a quiz.
+    function recommend(lessons, progress) {
+      const core = lessons.filter(l=>l.id!=='free_lab');
+      const history = progress.lessons || {};
+      const recent = progress.mistakes?.recent || [];
+      const needsHelp = (progress.weak_spots || []).find(w=>{
+        const id = w.last_lesson_id;
+        const hit = recent.find(e=>e.lesson_id===id && e.code===w.code);
+        return core.some(l=>l.id===id) && (!history[id]?.run_passed ||
+          (hit && hit.date > (history[id].last_passed_at || '')));
+      });
+      if (needsHelp) return {
+        lesson:core.find(l=>l.id===needsHelp.last_lesson_id),kind:'错题复习',
+        why:'「'+needsHelp.label+'」累计出现 '+needsHelp.count+' 次。建议先重练本关，再用参考写法核对。'
+      };
+      const next = core.find(l=>!history[l.id]?.run_passed);
+      if (next) return {lesson:next,kind:'学习路线',why:'从尚未通过的第一关开始。'+next.tips};
+      const quiz = core.find(l=>!history[l.id]?.quiz_passed);
+      if (quiz) return {lesson:quiz,kind:'巩固练习',why:'你已经通过编程任务，可以做本关的巩固题，检查理解是否扎实。'};
+      return {lesson:lessons.find(l=>l.id==='free_lab')||core[0],kind:'综合实践',why:'核心关卡已经完成。尝试独立编写一个文件统计小工具。'};
+    }
+    function renderCourses(){
+      const list=$('courseList');
+      list.replaceChildren();
+      const stats=state.progress?.lessons||{};
+      for(const [i,l] of state.lessons.filter(l=>l.id!=='free_lab').entries()){
+        const passed=!!stats[l.id]?.run_passed, last=l.id===savedLesson();
+        if((courseFilter==='done'&&!passed)||(courseFilter==='todo'&&passed))continue;
+        const b=document.createElement('button');
+        b.className='courseRow'+(passed?' passed':'')+(last?' last':'');
+        b.innerHTML='<b>'+String(i+1).padStart(2,'0')+'</b><span>'+esc(l.title)+'<small>'+esc(l.new_concept||l.day)+'</small></span><small>'+
+          (stats[l.id]?.quiz_passed?'已巩固':passed?'已通过':last?'上次练习':'去练习')+'</small>';
+        b.onclick=()=>openEditor(l.id);
+        list.append(b);
+      }
+      if(!list.childElementCount)list.textContent=courseFilter==='done'?'完成第一关后，就能在这里看到记录。':'已通过所有核心练习。';
+    }
+    function dailyQuestion(lesson){
+      const bank=lesson.fallback_quiz?.mcq||[];
+      if(!bank.length){document.querySelector('.daily').hidden=true;return}
+      document.querySelector('.daily').hidden=false;
+      const day=dateKey(new Date());
+      const index=(Number(day.replaceAll('-',''))+questionIndex)%bank.length;
+      const q=bank[index],key='pystep_daily:'+day+':'+lesson.id+':'+index;
+      $('dailyTag').textContent=lesson.level+' · 单选';
+      $('promptDay').textContent=q.question;
+      $('optionsDay').replaceChildren();$('tipDay').textContent='';$('moreDay').hidden=true;
+      function answer(picked){
+        const correct=picked===q.answer_index;
+        for(const [i,btn] of [...$('optionsDay').children].entries()){
+          btn.disabled=true;
+          if(i===q.answer_index)btn.className='right';
+          else if(i===picked)btn.className='wrong';
+        }
+        $('tipDay').textContent=(correct?'回答正确。':'正确选项是 '+String.fromCharCode(65+q.answer_index)+'。')+q.explanation;
+        $('moreDay').hidden=bank.length<2;
+        try{localStorage.setItem(key,String(picked))}catch{}
+      }
+      q.options.forEach((v,i)=>{
+        const btn=document.createElement('button');btn.textContent=String.fromCharCode(65+i)+'   '+v;
+        btn.onclick=()=>answer(i);$('optionsDay').append(btn);
+      });
+      try{const value=localStorage.getItem(key);if(value!==null&&q.options[Number(value)]!==undefined)answer(Number(value))}catch{}
+      $('moreDay').onclick=()=>{questionIndex++;dailyQuestion(lesson)};
+    }
+    function renderHome(){
+      const p=state.progress;
+      if(!p||!state.lessons.length)return;
+      const plan=recommend(state.lessons,p);
+      const saved=state.lessons.find(l=>l.id===savedLesson());
+      const lesson=saved||plan.lesson;
+      $('guideLine').textContent=saved?'上次的关卡和草稿已在此浏览器保留。':'从一个小练习开始，逐步掌握核心语法。';
+      $('resumeName').textContent=lesson.title;
+      $('where').textContent=(saved?'继续学习':'今日任务')+'　/　'+lesson.day;
+      $('resumeGoal').textContent=lesson.goal;
+      $('resume').disabled=false;$('resume').textContent=saved?'继续练习':'开始练习';
+      $('resume').onclick=()=>openEditor(lesson.id);
+      const total=p.total_core_lessons||state.lessons.filter(l=>l.id!=='free_lab').length;
+      $('doneRate').textContent=p.lessons_passed+' / '+total+' 关';
+      $('fill').style.width=(100*p.lessons_passed/Math.max(total,1))+'%';
+      $('figures').innerHTML=[[p.streak_days,'连续天数'],[p.total_runs,'运行次数'],[p.total_quizzes_passed||0,'通过测验']].map(([v,k])=>'<div><strong>'+esc(v)+'</strong><small>'+k+'</small></div>').join('');
+      $('activityDays').replaceChildren();
+      let active=0;
+      for(let i=13;i>=0;i--){
+        const d=new Date();d.setDate(d.getDate()-i);
+        const key=dateKey(d),marked=(p.checkin_dates||[]).includes(key);
+        const box=document.createElement('i');
+        box.title=key+(marked?' 已打卡':' 未打卡');box.classList.toggle('marked',marked);
+        $('activityDays').append(box);if(marked)active++;
+      }
+      $('activeDays').textContent='打卡 '+active+' 天';
+      $('nextName').textContent=plan.lesson.title;
+      $('reason').textContent=plan.kind;$('why').textContent=plan.why;
+      $('goNext').textContent=plan.kind==='巩固练习'?'去做巩固题':'去练习';
+      $('goNext').onclick=()=>{openEditor(plan.lesson.id);if(plan.kind==='巩固练习')handleGenerateQuiz()};
+      renderCourses();
+      dailyQuestion(plan.lesson.fallback_quiz?.mcq?.length?plan.lesson:state.lessons[0]);
+    }
+    function openEditor(id){
+      document.body.classList.remove('learning');
+      selectLesson(id);
+      try{localStorage.setItem(LAST_LESSON,id)}catch{}
+      switchTab('coach');
+      window.scrollTo(0,0);
+      renderGutter();
+      $('lessonTitle').focus({preventScroll:true});
+    }
+    function showHome(){
+      flushDraft();stopWatching();document.body.classList.add('learning');
+      renderHome();window.scrollTo(0,0);$('resume').focus({preventScroll:true});
+    }
+    $('homeBtn').onclick=showHome;
+    $('days').onclick=()=>$('openProgressModalBtn').click();
+    $('lab').onclick=()=>{const lab=state.lessons.find(l=>l.id==='free_lab');if(lab)openEditor(lab.id)};
+    for(const b of document.querySelectorAll('[data-filter]'))b.onclick=()=>{
+      courseFilter=b.dataset.filter;
+      document.querySelectorAll('[data-filter]').forEach(item=>item.setAttribute('aria-pressed',String(item===b)));
+      renderCourses();
+    };
+
     function renderLessonOptions() {
       const sel = $("lessonSelect");
       const currentVal = state.currentLesson?.id || sel.value;
@@ -1774,7 +2048,8 @@
     function renderProgress(prog) {
       if (!prog) return;
       state.progress = prog;
-      $("topProgressText").textContent = `进度 ${prog.completed_count}/${prog.total_days}`;
+      if(document.body.classList.contains("learning"))renderHome();
+      $("topProgressText").textContent = `计划 ${prog.completed_count}/${prog.total_days} 天`;
       $("topProgressFill").style.width = `${prog.percent}%`;
       $("topStreakText").textContent = `连续 ${prog.streak_days} 天`;
 
@@ -1847,7 +2122,7 @@
           .join("")}</div>`;
         weakEl.querySelectorAll(".jump-weak-btn").forEach((b) => {
           b.addEventListener("click", () => {
-            selectLesson(b.dataset.lesson);
+            openEditor(b.dataset.lesson);
             $("progressModal").classList.remove("open");
           });
         });
@@ -2564,7 +2839,9 @@
       if (!lesson || lesson.id === state.currentLesson?.id) return;
       flushDraft();
       clearTimeout(state.checkTimer);
+      stopWatching();
       state.lessonEpoch++;
+      try { localStorage.setItem(LAST_LESSON,lesson.id) } catch {}
       state.currentLesson = lesson;
       renderLessonMap();
       for (const [id, label] of [
@@ -2628,20 +2905,53 @@
       $("modelInput").value = cfg.model || "";
     }
 
-    async function loadSelectedLocalFile(silent = false) {
-      const rel = $("localFileSelect").value;
-      if (!rel) return;
-      try {
-        const res = await api(`/api/local_file?path=${encodeURIComponent(rel)}`);
-        if (!silent || res.mtime !== state.watchedMtime) {
-          state.watchedMtime = res.mtime;
-          $("codeEditor").value = res.code;
-          $("syncStatus").textContent = `已读取 ${rel}`;
-          await runStaticCheckNow();
-        }
-      } catch (e) {
-        if (!silent) $("syncStatus").textContent = `读取失败：${e.message}`;
+    function stopWatching(){
+      clearInterval(state.watchTimer);
+      state.watchTimer=null;
+      state.fileRequest++;
+      state.reading=null;
+      state.watchedMtime=null;
+      state.syncedCode=null;
+      $('syncStatus').textContent='';
+      $('watchFileToggle').checked=false;
+      $('localFileSelect').value='';
+    }
+    function fileContext(){
+      return {rel:$('localFileSelect').value,epoch:state.lessonEpoch,request:++state.fileRequest,code:$('codeEditor').value};
+    }
+    function isCurrent(ctx){
+      return ctx.epoch===state.lessonEpoch && ctx.request===state.fileRequest &&
+        ctx.rel===$('localFileSelect').value;
+    }
+    function pauseForConflict(){
+      clearInterval(state.watchTimer);
+      state.watchTimer=null;
+      $('watchFileToggle').checked=false;
+      $('syncStatus').textContent='文件和编辑器都有变动。已暂停监听并保留当前草稿，请核对后再读取。';
+    }
+    async function loadSelectedLocalFile(silent=false) {
+      if(silent && state.reading)return;
+      const ctx=fileContext();
+      if(!ctx.rel){$('watchFileToggle').checked=false;$('syncStatus').textContent='请先选择本地文件';return}
+      if(!silent && ctx.code!==state.syncedCode && ctx.code!==state.currentLesson?.starter_code &&
+        !window.confirm('读取文件将替换编辑器中的当前内容，继续吗？')){
+        clearInterval(state.watchTimer);state.watchTimer=null;$('watchFileToggle').checked=false;return;
       }
+      state.reading=ctx.request;
+      try{
+        const res=await api('/api/local_file?path='+encodeURIComponent(ctx.rel));
+        if(!isCurrent(ctx))return;
+        if(silent&&res.mtime===state.watchedMtime)return;
+        if(ctx.code!==$('codeEditor').value || (silent && ctx.code!==state.syncedCode)){
+          pauseForConflict();return;
+        }
+        state.watchedMtime=res.mtime;state.syncedCode=res.code;
+        $('codeEditor').value=res.code;
+        $('syncStatus').textContent='已读取 '+ctx.rel;
+        scheduleDraftSave();await runStaticCheckNow();
+      }catch(e){
+        if(isCurrent(ctx))$('syncStatus').textContent='读取失败：'+e.message;
+      }finally{if(state.reading===ctx.request)state.reading=null}
     }
 
     async function bootstrap() {
@@ -2671,14 +2981,20 @@
           .join("");
 
       updateApiUi(data.ai_config);
-      selectLesson(data.lessons[0].id);
+      $("learningStatus").textContent="";
+      if(location.hash==="#editor"){
+        const last=state.lessons.find(l=>l.id===savedLesson());
+        openEditor((last||state.lessons[0]).id);
+      }
     }
 
     async function handleFormatCode() {
       const btn = $("formatCodeBtn");
       btn.disabled = true;
       try {
-        const res = await api("/api/format", { code: $("codeEditor").value });
+        const epoch=state.lessonEpoch, code=$("codeEditor").value;
+        const res = await api("/api/format", {code});
+        if(epoch!==state.lessonEpoch || code!==$("codeEditor").value)return;
         if (res.changed) {
           $("codeEditor").value = res.code;
           scheduleDraftSave();
@@ -2697,6 +3013,7 @@
     $("formatCodeBtn").addEventListener("click", handleFormatCode);
     $("resetStarterBtn").addEventListener("click", () => {
       if (state.currentLesson) {
+        stopWatching();
         clearDraftForLesson(state.currentLesson.id);
         $("codeEditor").value = state.currentLesson.starter_code;
         $("stdinBox").value = state.currentLesson.default_stdin || "";
@@ -2784,29 +3101,33 @@
       btn.addEventListener("click", () => switchTab(btn.dataset.tab));
     });
 
-    $("loadFileBtn").addEventListener("click", () => loadSelectedLocalFile(false));
-    $("saveFileBtn").addEventListener("click", async () => {
-      const rel = $("localFileSelect").value;
-      if (!rel) {
-        $("syncStatus").textContent = "请先选择本地文件";
-        return;
-      }
-      try {
-        const res = await api("/api/local_file", { path: rel, code: $("codeEditor").value });
-        state.watchedMtime = res.mtime;
-        $("syncStatus").textContent = `已写回 ${rel}`;
-      } catch (e) {
-        $("syncStatus").textContent = `保存失败：${e.message}`;
-      }
+    $("localFileSelect").addEventListener("change",()=>{
+      const next=$("localFileSelect").value;
+      stopWatching();$("localFileSelect").value=next;
+      $("syncStatus").textContent=next?"已选中 "+next+"，尚未读取":"";
     });
-
-    $("watchFileToggle").addEventListener("change", (e) => {
+    $("loadFileBtn").addEventListener("click",()=>loadSelectedLocalFile(false));
+    $("saveFileBtn").addEventListener("click",async()=>{
+      const ctx=fileContext();
+      if(!ctx.rel){$("syncStatus").textContent="请先选择本地文件";return}
+      try {
+        const res=await api("/api/local_file",{path:ctx.rel,code:ctx.code});
+        if(!isCurrent(ctx))return;
+        state.watchedMtime=res.mtime;state.syncedCode=ctx.code;
+        $("syncStatus").textContent="已写回 "+ctx.rel;
+      }catch(e){if(isCurrent(ctx))$("syncStatus").textContent="保存失败："+e.message}
+    });
+    $("watchFileToggle").addEventListener("change",async(e)=>{
       clearInterval(state.watchTimer);
-      if (e.target.checked) {
-        loadSelectedLocalFile(false);
-        state.watchTimer = setInterval(() => loadSelectedLocalFile(true), 2000);
-      } else {
-        $("syncStatus").textContent = "";
+      state.fileRequest++;
+      if(e.target.checked){
+        const epoch=state.lessonEpoch;
+        await loadSelectedLocalFile(false);
+        if(epoch===state.lessonEpoch && $("watchFileToggle").checked && state.watchTimer===null){
+          state.watchTimer=setInterval(()=>loadSelectedLocalFile(true),2000);
+        }
+      }else{
+        state.watchTimer=null;$("syncStatus").textContent="";
       }
     });
 
@@ -3004,7 +3325,7 @@
       }
     });
 
-    bootstrap();
+    bootstrap().catch(()=>{$("learningStatus").textContent="读取学习记录失败，请检查本地服务并刷新。"});
   </script>
 </body>
 </html>

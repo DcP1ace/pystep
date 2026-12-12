@@ -1,5 +1,6 @@
 async (page) => {
   // Run against a disposable loopback PyStep instance and a fresh browser profile.
+  if (await page.locator("#learn").isVisible()) await page.locator("#resume").click();
   const code = page.getByRole('textbox', { name: '在此编写 Python 代码' });
   const stdin = page.getByRole('textbox', { name: '模拟输入' });
   const lessons = page.getByRole('combobox', { name: '选择练习关卡' });

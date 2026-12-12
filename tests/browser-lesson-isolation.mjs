@@ -68,6 +68,7 @@ try {
   const page = await browser.newPage();
   page.setDefaultTimeout(12_000);
   await page.goto(origin);
+  await page.locator("#resume").click();
   const lessons = page.locator('#lessonSelect');
   const quiz = page.locator('#quizBtn');
   const grade = page.locator('#gradeQuizCodeBtn');
